@@ -7,6 +7,7 @@
   ],
   "remote": {
     "urls": [
+      "https://masterplanner-app.vercel.app/*",
       "https://app-organiza-six.vercel.app/*"
     ]
   },
