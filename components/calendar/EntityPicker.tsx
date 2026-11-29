@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ExternalLink, Loader2, Plus, Search } from 'lucide-react';
+import { BadgeCheck, Check, ChevronDown, ExternalLink, Loader2, Plus, Search, UserRound } from 'lucide-react';
 import { McAvatar } from '@/components/calendar/McAvatar';
 import { APP } from '@/app.config';
 
@@ -12,7 +12,23 @@ import { APP } from '@/app.config';
  * search box and "+ Nuevo …" right at the top, so a new client / closer /
  * trabajador / socio is created on the spot without going to Master Cloud.
  */
-export type Entity = { id: string; name: string; avatar_url?: string | null; sub?: string | null };
+/** verified = a real account (Emanuel, 2026-11-29): connected to this person and with name + phone + email → «✓ Verificado». */
+export type Entity = { id: string; name: string; avatar_url?: string | null; sub?: string | null; verified?: boolean };
+/** A real account found by its exact email (never a list of every user: sign-up is open). */
+export type FoundAccount = { id: string; display_name: string; avatar_url: string | null; email: string };
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** «✓ Verificado» under the name (the role, if any, after a dot). Nothing when the person has no real account. */
+export const EntitySub: React.FC<{ entity: Entity }> = ({ entity }) =>
+  entity.verified ? (
+    <span className="flex min-w-0 items-center gap-1 truncate text-[11px] text-zinc-500">
+      <BadgeCheck className="h-3 w-3 shrink-0 text-sky-400" />
+      <span className="font-medium text-sky-300/90">Verificado</span>
+      {entity.sub && <span className="truncate">· {entity.sub}</span>}
+    </span>
+  ) : entity.sub ? (
+    <span className="block truncate text-[11px] text-zinc-500">{entity.sub}</span>
+  ) : null;
 
 /** The chosen value as it reads in a field / cell: photo + bold name. */
 export const EntityChip: React.FC<{ entity?: Entity | null; placeholder?: string; size?: number }> = ({ entity, placeholder = '—', size = 24 }) =>
@@ -42,6 +58,9 @@ type MenuProps = {
   onCreate?: (name: string) => Promise<string | null>;
   /** Top button that opens the directory in a new tab ("Closers ↗"). Default: guessed from newLabel. */
   directory?: { label: string; tab: string } | null;
+  /** Typing a full email looks for a real account; adding it creates the person with that email (it connects when they accept). */
+  onFindAccount?: (email: string) => Promise<FoundAccount | null>;
+  onAddAccount?: (acc: FoundAccount) => Promise<string | null>;
 };
 
 /**
@@ -62,7 +81,7 @@ export function directoryFor(newLabel?: string): { label: string; tab: string } 
 export const directoryHref = (tab: string) => `${APP.cloudUrl.replace(/\/$/, '')}/equipo#master-cloud/${tab}`;
 
 /** The floating list (portal: glass sections trap fixed overlays). */
-export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, onPick, onClose, noneLabel, newLabel = 'Nuevo', onCreate, directory }) => {
+export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, onPick, onClose, noneLabel, newLabel = 'Nuevo', onCreate, directory, onFindAccount, onAddAccount }) => {
   const dir = directory === undefined ? directoryFor(newLabel) : directory;
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState<string | null>(null);
@@ -70,6 +89,32 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
   const [err, setErr] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  // A full email in the search → look for that real account (exact match only).
+  const [found, setFound] = useState<FoundAccount | null | 'buscando'>(null);
+  useEffect(() => {
+    const email = q.trim().toLowerCase();
+    if (!onFindAccount || !EMAIL_RE.test(email)) return setFound(null);
+    setFound('buscando');
+    let live = true;
+    const t = setTimeout(async () => {
+      const acc = await onFindAccount(email).catch(() => null);
+      if (live) setFound(acc);
+    }, 350);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [q, onFindAccount]);
+  const isEmail = EMAIL_RE.test(q.trim());
+  const addAccount = async (acc: FoundAccount) => {
+    if (!onAddAccount || busy) return;
+    setBusy(true);
+    setErr(null);
+    const id = await onAddAccount(acc);
+    setBusy(false);
+    if (!id) return setErr('No se pudo agregar. Intenta de nuevo.');
+    onPick(id);
+  };
   const [pos, setPos] = useState<{ left: number; top: number; width: number; maxH: number }>({ left: anchor.left, top: anchor.bottom + 6, width: Math.max(260, anchor.width), maxH: 360 });
 
   useLayoutEffect(() => {
@@ -80,7 +125,7 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
     const up = below < 280 && above > below;
     const maxH = Math.min(380, up ? above : below);
     setPos({ left, width, maxH, top: up ? anchor.top - 6 - Math.min(maxH, box.current?.offsetHeight ?? maxH) : anchor.bottom + 6 });
-  }, [anchor, q, creating]);
+  }, [anchor, q, creating, found]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -155,7 +200,8 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 if (rows.length) onPick(rows[active] ?? null);
-                else if (onCreate && q.trim()) create(q);
+                else if (isEmail && found && found !== 'buscando') addAccount(found);
+                else if (onCreate && q.trim() && !isEmail) create(q);
               }
             }}
             placeholder="Buscar…"
@@ -185,13 +231,29 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
                 </button>
               </div>
             ) : (
-              <button type="button" onClick={() => (q.trim() && !exact ? create(q) : setCreating(q))} className={`${row} mb-1 font-semibold text-sky-300 hover:bg-sky-500/10`}>
+              <button type="button" onClick={() => (q.trim() && !exact && !isEmail ? create(q) : setCreating(isEmail ? '' : q))} className={`${row} mb-1 font-semibold text-sky-300 hover:bg-sky-500/10`}>
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-dashed border-sky-400/60">
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
                 </span>
-                {q.trim() && !exact ? <>Crear “{q.trim()}”</> : newLabel}
+                {q.trim() && !exact && !isEmail ? <>Crear “{q.trim()}”</> : newLabel}
               </button>
             ))}
+          {onFindAccount && isEmail && (
+            found === 'buscando' ? (
+              <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-zinc-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando cuenta…</p>
+            ) : found ? (
+              <button type="button" onClick={() => addAccount(found)} className={`${row} mb-1 hover:bg-white/[0.06]`}>
+                <McAvatar name={found.display_name} url={found.avatar_url} size={26} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-white">{found.display_name}</span>
+                  <span className="flex items-center gap-1 truncate text-[11px] text-zinc-500"><UserRound className="h-3 w-3" /> Usuario · {found.email}</span>
+                </span>
+                <span className="shrink-0 rounded-md bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-300">Agregar</span>
+              </button>
+            ) : (
+              <p className="px-2 py-1.5 text-xs text-zinc-500">Nadie tiene cuenta con ese correo todavía.</p>
+            )
+          )}
           {err && <p className="px-2 pb-1 text-xs text-rose-300">{err}</p>}
           {noneLabel && !q && (
             <button type="button" onClick={() => onPick(null)} onMouseEnter={() => setActive(0)} className={`${row} text-zinc-400 ${rows[active] === null ? 'bg-white/[0.06]' : 'hover:bg-white/[0.06]'}`}>
@@ -215,13 +277,13 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
                 <McAvatar name={x.name} url={x.avatar_url} size={26} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-white">{x.name}</span>
-                  {x.sub && <span className="block truncate text-[11px] text-zinc-500">{x.sub}</span>}
+                  <EntitySub entity={x} />
                 </span>
                 {(values ? values.includes(x.id) : x.id === value) && <Check className="h-4 w-4 shrink-0 text-sky-300" />}
               </button>
             );
           })}
-          {!shown.length && q && <p className="px-2 py-2 text-xs text-zinc-500">No hay nadie con “{q}”.</p>}
+          {!shown.length && q && !isEmail && <p className="px-2 py-2 text-xs text-zinc-500">No hay nadie con “{q}”.</p>}
         </div>
       </div>
     </>,

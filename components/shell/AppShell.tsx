@@ -1,5 +1,6 @@
 'use client';
 
+import { PersonInvites } from '@/components/people/PersonInvites';
 import { FILE_DROP } from '@/utils/fileDrop';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
@@ -336,6 +337,8 @@ export function AppShell({ session }: { session: Session }) {
         />
       )}
       <Reminders />
+      {/* «¿Eres tú?»: alguien te agregó con tu correo → aceptas una vez y quedas conectado (✓ Verificado). */}
+      <PersonInvites userId={user.id} />
       <BodyCheckReminder />
       <AutoFocus />
 

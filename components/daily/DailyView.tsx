@@ -9,8 +9,9 @@ import { Editable } from '@/components/tables/editable';
 import { NameMenu, Section, SectionOrder } from '@/components/tables/section';
 import { useConfirm } from '@/components/ui/confirm';
 import { McAvatar } from '@/components/calendar/McAvatar';
-import { EntityMenu, type Entity } from '@/components/calendar/EntityPicker';
+import { EntityMenu, type Entity, type FoundAccount } from '@/components/calendar/EntityPicker';
 import { DailyBoard } from '@/components/daily/DailyBoard';
+import { AssignedToMe } from '@/components/daily/AssignedToMe';
 import { BulkBar } from '@/components/daily/BulkBar';
 import { ColorMenu } from '@/components/organiza/ColorMenu';
 import { DailyManual } from '@/components/daily/DailyManual';
@@ -87,7 +88,9 @@ type PeopleKind = { empty: string; newLabel: string; directory: { label: string;
 const EJECUTOR: PeopleKind = { empty: 'Sin ejecutor', newLabel: 'Nuevo ejecutor', directory: { label: 'Ejecutores', tab: 'personal' } };
 /** Cliente: la misma vista que Ejecutor, con los clientes de la nube (mc_clients). */
 export const CLIENTE: PeopleKind = { empty: 'Sin cliente', newLabel: 'Nuevo cliente', directory: { label: 'Clientes', tab: 'clientes' } };
-export const PeopleCell: React.FC<{ value: string[]; entities: Entity[]; photoOf: (name: string) => string | null; onChange: (v: string[]) => void; onCreate: (name: string) => Promise<string | null>; kind?: PeopleKind }> = ({ value, entities, photoOf, onChange, onCreate, kind = EJECUTOR }) => {
+/** Real accounts in the people menu (Emanuel, 2026-11-29): search by exact email + add → the person connects when they accept. */
+export type AccountSearch = { find: (email: string) => Promise<FoundAccount | null>; add: (acc: FoundAccount) => Promise<string | null> };
+export const PeopleCell: React.FC<{ value: string[]; entities: Entity[]; photoOf: (name: string) => string | null; onChange: (v: string[]) => void; onCreate: (name: string) => Promise<string | null>; kind?: PeopleKind; accounts?: AccountSearch }> = ({ value, entities, photoOf, onChange, onCreate, kind = EJECUTOR, accounts }) => {
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   return (
     <>
@@ -113,6 +116,8 @@ export const PeopleCell: React.FC<{ value: string[]; entities: Entity[]; photoOf
           newLabel={kind.newLabel}
           directory={kind.directory}
           onCreate={onCreate}
+          onFindAccount={accounts?.find}
+          onAddAccount={accounts?.add}
           onPick={(id) => onChange(id === null ? [] : value.includes(id) ? value.filter((x) => x !== id) : [...value, id])}
           onClose={() => setAnchor(null)}
         />
@@ -129,6 +134,7 @@ type PageData = {
   entities: Entity[];
   photoOf: (name: string) => string | null;
   createPerson: (name: string) => Promise<string | null>;
+  accounts?: AccountSearch;
   clientEntities: Entity[];
   clientPhotoOf: (name: string) => string | null;
   createClient: (name: string) => Promise<string | null>;
@@ -159,7 +165,7 @@ const TaskProperties: React.FC<{ id: string }> = ({ id }) => {
   const p = priorityOf(t, d.now);
   const empty = <span className="text-zinc-900/40">Vacío</span>;
   const rows: [string, React.ComponentType<{ className?: string }>, React.ReactNode][] = [
-    ['Ejecutor', User, <PeopleCell key="e" value={t.executors} entities={d.entities} photoOf={d.photoOf} onChange={(v) => d.patch(t.id, { executors: v })} onCreate={d.createPerson} />],
+    ['Ejecutor', User, <PeopleCell key="e" value={t.executors} entities={d.entities} photoOf={d.photoOf} onChange={(v) => d.patch(t.id, { executors: v })} onCreate={d.createPerson} accounts={d.accounts} />],
     ['Empieza', CalendarDays, <Editable key="s" label="Empieza" value={t.start} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { start: (v as string) || null })}>{showDate(t.start) || empty}</Editable>],
     ['Entrega', CalendarDays, <Editable key="d" label="Entrega" value={t.due} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { due: (v as string) || null })}>{showDate(t.due) || empty}</Editable>],
     ['Estado', Loader, <Editable key="st" label="Estado" value={t.status} kind="select" required options={d.statusOptions} noConfirm onSave={async (v) => d.patch(t.id, { status: (v as DailyStatus) || t.status })}><Pill cls={STATUS_INFO[t.status].cls}>{STATUS_INFO[t.status].label}</Pill></Editable>],
@@ -349,14 +355,22 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   };
   const [showArchived, setShowArchived] = useState(false);
   // People = Recursos humanos of this account (mc_people: photo, roles) + Claude; photos also from profiles.
-  const [staff, setStaff] = useState<{ name: string; avatar_url: string | null; roles: string[] }[]>([]);
+  const [staff, setStaff] = useState<{ name: string; avatar_url: string | null; roles: string[]; email: string | null; user_id: string | null }[]>([]);
+  // ✓ Verificado = connected to a real account with name + phone + email (mw_verified_users).
+  const [verified, setVerified] = useState<Set<string>>(new Set());
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const loadStaff = React.useCallback(async () => {
     const [pp, pr] = await Promise.all([
-      supabase.from('mc_people').select('name, avatar_url, roles').eq('owner_scope', userId ?? '').is('archived_at', null).order('name'),
+      supabase.from('mc_people').select('name, avatar_url, roles, email, user_id').eq('owner_scope', userId ?? '').is('archived_at', null).order('name'),
       supabase.from('profiles').select('"displayName", "avatarUrl"').not('avatarUrl', 'is', null),
     ]);
-    setStaff(((pp.data ?? []) as { name: string; avatar_url: string | null; roles: string[] | null }[]).map((x) => ({ ...x, roles: x.roles ?? [] })));
+    const rows = ((pp.data ?? []) as { name: string; avatar_url: string | null; roles: string[] | null; email: string | null; user_id: string | null }[]).map((x) => ({ ...x, roles: x.roles ?? [] }));
+    setStaff(rows);
+    const uids = rows.map((x) => x.user_id).filter((x): x is string => !!x);
+    if (uids.length) {
+      const { data: v } = await supabase.rpc('mw_verified_users', { uids });
+      setVerified(new Set(((v ?? []) as unknown[]).map((x) => (typeof x === 'string' ? x : String((x as Record<string, unknown>).mw_verified_users ?? '')))));
+    } else setVerified(new Set());
     const m: Record<string, string> = {};
     for (const x of (pr.data ?? []) as { displayName: string | null; avatarUrl: string | null }[]) if (x.displayName && x.avatarUrl) m[nameKey(x.displayName)] ??= x.avatarUrl;
     setPhotos(m);
@@ -376,7 +390,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   }, [loadClients]);
   const cap = (r: string) => r.charAt(0).toUpperCase() + r.slice(1);
   const entities: Entity[] = [
-    ...staff.map((x) => ({ id: x.name, name: x.name, avatar_url: x.avatar_url ?? photos[nameKey(x.name)] ?? null, sub: x.roles.map(cap).join(' · ') || null })),
+    ...staff.map((x) => ({ id: x.name, name: x.name, avatar_url: x.avatar_url ?? photos[nameKey(x.name)] ?? null, sub: x.roles.map(cap).join(' · ') || null, verified: !!x.user_id && verified.has(x.user_id) })),
     ...(labs ? [{ id: 'Claude', name: 'Claude', avatar_url: '/people/claude.svg', sub: 'Asistente IA' }] : []),
     ...people.filter((n) => n !== 'Claude' && !staff.some((x) => nameKey(x.name) === nameKey(n))).map((n) => ({ id: n, name: n, avatar_url: photos[nameKey(n)] ?? null, sub: null })),
   ];
@@ -387,6 +401,46 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     if (error) return null;
     await loadStaff();
     return name;
+  };
+  // Everyone the Daily already names becomes a person in Recursos humanos (so you can add their email there and
+  // they connect when they sign up). Once per missing name; Claude is not a person.
+  const synced0 = React.useRef(false);
+  useEffect(() => {
+    if (!userId || !store?.ready || synced0.current) return;
+    synced0.current = true;
+    (async () => {
+      const { data } = await supabase.from('mc_people').select('name').eq('owner_scope', userId);
+      const have = new Set(((data ?? []) as { name: string }[]).map((x) => nameKey(x.name)));
+      const used = Array.from(new Set([...people, ...doc.tasks.flatMap((t) => t.executors ?? [])])).filter((n) => n && nameKey(n) !== 'claude' && !have.has(nameKey(n)));
+      if (!used.length) return;
+      const { error } = await supabase.from('mc_people').insert(used.map((name) => ({ owner_scope: userId, name, roles: [] })));
+      if (!error) loadStaff();
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, store?.ready]);
+  // A real account by its exact email: if a person with that email or name exists, it gets the email; else a new person.
+  const accounts: AccountSearch = {
+    find: async (email) => {
+      const { data } = await supabase.rpc('find_account_by_email', { p_email: email });
+      const r = ((data ?? []) as { id: string; display_name: string; avatar_url: string | null }[])[0];
+      return r ? { ...r, email } : null;
+    },
+    add: async (acc) => {
+      if (!userId) return null;
+      const same = staff.find((x) => (x.email ?? '').toLowerCase() === acc.email.toLowerCase()) ?? staff.find((x) => nameKey(x.name) === nameKey(acc.display_name));
+      if (same) {
+        if ((same.email ?? '').toLowerCase() !== acc.email.toLowerCase()) {
+          const { error } = await supabase.from('mc_people').update({ email: acc.email }).eq('owner_scope', userId).eq('name', same.name);
+          if (error) return null;
+        }
+        await loadStaff();
+        return same.name;
+      }
+      const { error } = await supabase.from('mc_people').insert({ owner_scope: userId, name: acc.display_name, email: acc.email, avatar_url: acc.avatar_url, roles: [] });
+      if (error) return null;
+      await loadStaff();
+      return acc.display_name;
+    },
   };
   const clientEntities: Entity[] = [
     ...clientRows.map((x) => ({ id: x.name, name: x.name, avatar_url: x.avatar_url, sub: 'Cliente' })),
@@ -449,7 +503,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   const opt = <K extends string>(info: Record<K, { label: string }>) => (Object.keys(info) as K[]).map((k) => ({ value: k, label: info[k].label }));
   const statusOptions = opt(STATUS_INFO).filter((o) => labs || (o.value !== 'aprobada_claude' && o.value !== 'esperando'));
   useEffect(() => {
-    publishPage({ tasks: doc.tasks, now, patch, entities, photoOf, createPerson, clientEntities, clientPhotoOf, createClient, statusOptions, tagOptions: opt(TAG_INFO), appOptions: apps.map((a) => ({ value: a, label: a })), appLabel: labs ? 'Aplicación' : 'Área', actions });
+    publishPage({ tasks: doc.tasks, now, patch, entities, photoOf, createPerson, accounts, clientEntities, clientPhotoOf, createClient, statusOptions, tagOptions: opt(TAG_INFO), appOptions: apps.map((a) => ({ value: a, label: a })), appLabel: labs ? 'Aplicación' : 'Área', actions });
   });
   useEffect(() => () => publishPage(null), []);
 
@@ -501,7 +555,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'ejecutor',
       label: 'Ejecutor',
       noClamp: true,
-      cell: (t) => <PeopleCell value={t.executors} entities={entities} photoOf={photoOf} onChange={(v) => patch(t.id, { executors: v })} onCreate={createPerson} />,
+      cell: (t) => <PeopleCell value={t.executors} entities={entities} photoOf={photoOf} onChange={(v) => patch(t.id, { executors: v })} onCreate={createPerson} accounts={accounts} />,
     },
     {
       key: 'prioridad',
@@ -600,6 +654,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
 
   return (
     <div>
+      {!showArchived && !compact && <AssignedToMe />}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <p className="text-sm text-zinc-400">
           {counts.abiertas} abiertas · <span className="text-rose-300">{counts.atrasadas} atrasadas</span> · <span className="text-amber-300">{counts.hoy} vencen en menos de un día</span>
