@@ -342,7 +342,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   };
   // Claude writes the Daily from the terminal: bring its changes in when coming back to the tab and every 15 s.
   useEffect(() => {
-    if (!store?.reload || !labs) return;
+    // Every account (2026-11-29): someone I invited may change a status from their own Daily.
+    if (!store?.reload) return;
     const pull = () => document.visibilityState === 'visible' && store.reload!(KEY);
     const t = setInterval(pull, 15000);
     window.addEventListener('focus', pull);
@@ -454,7 +455,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   const createPerson = async (name: string) => {
     if (!userId) return null;
     const { error } = await supabase.from('mc_people').insert({ owner_scope: userId, name, roles: [] });
-    if (error) return null;
+    // 23505 = ya existe (doble clic): es la misma persona, no un error.
+    if (error && error.code !== '23505') return null;
     await loadStaff();
     return name;
   };
@@ -469,8 +471,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       const have = new Set(((data ?? []) as { name: string }[]).map((x) => nameKey(x.name)));
       const used = Array.from(new Set([...people, ...doc.tasks.flatMap((t) => t.executors ?? [])])).filter((n) => n && nameKey(n) !== 'claude' && !have.has(nameKey(n)));
       if (!used.length) return;
-      const { error } = await supabase.from('mc_people').insert(used.map((name) => ({ owner_scope: userId, name, roles: [] })));
-      if (!error) loadStaff();
+      for (const name of used) await supabase.from('mc_people').insert({ owner_scope: userId, name, roles: [] });
+      loadStaff();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, store?.ready]);
@@ -609,6 +611,11 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
           <Editable label="Nombre" value={t.title} noConfirm required autoEdit={writing === t.id} placeholder="Nueva tarea" onEditEnd={() => setWriting(null)} onSave={async (v) => patch(t.id, { title: String(v ?? '').trim() || t.title })}>
             <b className={`line-clamp-2 font-semibold text-white ${t.status === 'listo' ? 'line-through opacity-60' : ''}`}>{t.title}</b>
           </Editable>
+          {t.by && !isClaude(t.by) && (
+            <span className="mt-0.5 shrink-0" data-help={`${t.by} le cambió el estado desde su cuenta${t.byAt ? ` · ${new Date(t.byAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`}>
+              <McAvatar name={t.by} url={photoOf(t.by)} size={16} />
+            </span>
+          )}
           {isClaude(t.by ?? '') && (
             <span className="shrink-0 text-xs opacity-70" data-help={`Lo hizo Claude${t.byAt ? ` · ${new Date(t.byAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`}>
               🤖
