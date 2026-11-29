@@ -10,6 +10,8 @@ export type DailyStatus = 'sin_empezar' | 'aprobada_claude' | 'en_curso' | 'espe
 export type DailyTag = 'urgente_importante' | 'importante' | 'urgente' | 'ninguna';
 export type DailyTask = {
   id: string;
+  /** 🔄 Shared (2026-11-29): a task from the Daily of someone who invited me, where I'm an executor. Only its status is mine to change. */
+  shared?: { owner: string; ownerName: string; ownerAvatar: string | null; taskId: string };
   title: string;
   executors: string[];
   /** Cliente (2026-11-15): clientes de la nube (mc_clients) para los que es la tarea, por nombre. */

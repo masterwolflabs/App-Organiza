@@ -11,7 +11,6 @@ import { useConfirm } from '@/components/ui/confirm';
 import { McAvatar } from '@/components/calendar/McAvatar';
 import { EntityMenu, type Entity, type FoundAccount } from '@/components/calendar/EntityPicker';
 import { DailyBoard } from '@/components/daily/DailyBoard';
-import { AssignedToMe } from '@/components/daily/AssignedToMe';
 import { BulkBar } from '@/components/daily/BulkBar';
 import { ColorMenu } from '@/components/organiza/ColorMenu';
 import { DailyManual } from '@/components/daily/DailyManual';
@@ -247,6 +246,21 @@ const CardOpen: React.FC<{ t: DailyTask; children: React.ReactNode }> = ({ t, ch
   );
 };
 
+/** Names with their photo, read-only (a shared task: only its owner changes who does it). */
+const StaticPeople: React.FC<{ names: string[]; photoOf: (name: string) => string | null }> = ({ names, photoOf }) =>
+  names.length ? (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      {names.map((n) => (
+        <span key={n} className="inline-flex min-w-0 items-center gap-1.5">
+          <McAvatar name={n} url={photoOf(n)} size={20} />
+          <span className="truncate text-sm font-semibold text-white">{n}</span>
+        </span>
+      ))}
+    </span>
+  ) : (
+    <span className="text-zinc-500">—</span>
+  );
+
 const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   const store = useDocStore();
   const { name, space, userId } = useSpace();
@@ -283,7 +297,49 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   };
   const save = (tasks: DailyTask[], extra: Partial<DailyDoc> = {}) => store?.set(KEY, { ...fresh(), ...extra, tasks });
   // A team edit takes the 🤖 off (it only marks what Claude changed last).
-  const patch = (id: string, p: Partial<DailyTask>) => save(fresh().tasks.map((t) => (t.id === id ? { ...t, ...p, by: null, byAt: null } : t)));
+  const patch = (id: string, p: Partial<DailyTask>) => {
+    const sh = shared.find((t) => t.id === id)?.shared;
+    if (sh) return void (p.status && setSharedStatus(id, sh, p.status));
+    save(fresh().tasks.map((t) => (t.id === id ? { ...t, ...p, by: null, byAt: null } : t)));
+  };
+  // 🔄 Tareas compartidas (Emanuel, 2026-11-29): the ones others assigned me show up in MY table, with their dates;
+  // I can change their status (it lands in the owner's Daily); the rest only the owner edits.
+  const [shared, setShared] = useState<DailyTask[]>([]);
+  const loadShared = React.useCallback(async () => {
+    const { data } = await supabase.rpc('my_assigned_tasks');
+    type R = { owner_scope: string; owner_name: string; owner_avatar: string | null; task: DailyTask };
+    setShared(
+      ((data ?? []) as R[])
+        .filter((r) => r.task?.id)
+        .map((r) => ({
+          ...r.task,
+          executors: r.task.executors ?? [],
+          status: r.task.status && STATUS_INFO[r.task.status] ? r.task.status : 'sin_empezar',
+          tag: r.task.tag && TAG_INFO[r.task.tag] ? r.task.tag : 'importante',
+          order: r.task.order ?? 0,
+          description: r.task.description ?? '',
+          id: `shared:${r.owner_scope}:${r.task.id}`,
+          shared: { owner: r.owner_scope, ownerName: r.owner_name, ownerAvatar: r.owner_avatar, taskId: r.task.id },
+        })),
+    );
+  }, []);
+  useEffect(() => {
+    loadShared();
+    const pull = () => document.visibilityState === 'visible' && loadShared();
+    const t = setInterval(pull, 15000);
+    window.addEventListener('focus', pull);
+    document.addEventListener('visibilitychange', pull);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener('focus', pull);
+      document.removeEventListener('visibilitychange', pull);
+    };
+  }, [loadShared]);
+  const setSharedStatus = async (id: string, sh: NonNullable<DailyTask['shared']>, status: DailyStatus) => {
+    setShared((l) => l.map((t) => (t.id === id ? { ...t, status } : t)));
+    const { data } = await supabase.rpc('set_assigned_task_status', { p_owner: sh.owner, p_task: sh.taskId, p_status: status });
+    if (!data) loadShared();
+  };
   // Claude writes the Daily from the terminal: bring its changes in when coming back to the tab and every 15 s.
   useEffect(() => {
     if (!store?.reload || !labs) return;
@@ -489,15 +545,15 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   // Urgente e importante first, then what's due sooner; finished at the end.
   const rows = useMemo(
     () =>
-      doc.tasks.filter((t) => !!t.archived === showArchived).sort((a, b) => {
+      [...doc.tasks.filter((t) => !!t.archived === showArchived), ...(showArchived ? [] : shared)].sort((a, b) => {
         if (isNew(a) || isNew(b)) return Number(isNew(b)) - Number(isNew(a)) || b.order - a.order;
         const da = a.status === 'listo' ? 1 : 0;
         const db = b.status === 'listo' ? 1 : 0;
         return da - db || TAG_INFO[a.tag].rank - TAG_INFO[b.tag].rank || priorityOf(a, now).ms - priorityOf(b, now).ms || a.order - b.order;
       }),
-    [doc.tasks, now, showArchived, isNew]
+    [doc.tasks, shared, now, showArchived, isNew]
   );
-  const live = doc.tasks.filter((t) => !t.archived);
+  const live = [...doc.tasks.filter((t) => !t.archived), ...shared];
   const counts = { abiertas: live.filter((t) => t.status !== 'listo').length, atrasadas: live.filter((t) => priorityOf(t, now).tone === 'late').length, hoy: live.filter((t) => priorityOf(t, now).tone === 'soon').length };
 
   const opt = <K extends string>(info: Record<K, { label: string }>) => (Object.keys(info) as K[]).map((k) => ({ value: k, label: info[k].label }));
@@ -512,7 +568,18 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'nombre',
       label: 'Nombre',
       noClamp: true,
-      cell: (t) => (
+      cell: (t) =>
+        t.shared ? (
+          <span className="flex items-start gap-2">
+            <span data-help={`Tarea de la Daily de ${t.shared.ownerName}: aquí puedes cambiar su estado`} className="mt-0.5 shrink-0">
+              <McAvatar name={t.shared.ownerName} url={t.shared.ownerAvatar} size={18} />
+            </span>
+            <span className="min-w-0">
+              <b className={`line-clamp-2 font-semibold text-white ${t.status === 'listo' ? 'line-through opacity-60' : ''}`}>{t.title}</b>
+              <span className="block text-[11px] text-zinc-500">De {t.shared.ownerName}</span>
+            </span>
+          </span>
+        ) : (
         <span
           className="group/row relative flex items-start gap-1"
           onContextMenu={(e) => {
@@ -555,7 +622,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'ejecutor',
       label: 'Ejecutor',
       noClamp: true,
-      cell: (t) => <PeopleCell value={t.executors} entities={entities} photoOf={photoOf} onChange={(v) => patch(t.id, { executors: v })} onCreate={createPerson} accounts={accounts} />,
+      cell: (t) => (t.shared ? <StaticPeople names={t.executors} photoOf={photoOf} /> : <PeopleCell value={t.executors} entities={entities} photoOf={photoOf} onChange={(v) => patch(t.id, { executors: v })} onCreate={createPerson} accounts={accounts} />),
     },
     {
       key: 'prioridad',
@@ -579,7 +646,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'app',
       label: labs ? 'Aplicación' : 'Área',
       cell: (t) => (
-        <Editable label="Aplicación" value={t.app} kind="select" required options={apps.map((a) => ({ value: a, label: a }))} noConfirm onSave={async (v) => patch(t.id, { app: String(v || t.app) })}>
+        <Editable disabled={!!t.shared} label="Aplicación" value={t.app} kind="select" required options={apps.map((a) => ({ value: a, label: a }))} noConfirm onSave={async (v) => patch(t.id, { app: String(v || t.app) })}>
           <span className="whitespace-nowrap text-zinc-200">{t.app}</span>
         </Editable>
       ),
@@ -588,13 +655,13 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'cliente',
       label: 'Cliente',
       noClamp: true,
-      cell: (t) => <PeopleCell kind={CLIENTE} value={t.clients ?? []} entities={clientEntities} photoOf={clientPhotoOf} onChange={(v) => patch(t.id, { clients: v, ...(labs && v.length && t.app === ECOSYSTEM ? { app: CLIENT_APP } : {}) })} onCreate={createClient} />,
+      cell: (t) => t.shared ? <StaticPeople names={t.clients ?? []} photoOf={clientPhotoOf} /> : <PeopleCell kind={CLIENTE} value={t.clients ?? []} entities={clientEntities} photoOf={clientPhotoOf} onChange={(v) => patch(t.id, { clients: v, ...(labs && v.length && t.app === ECOSYSTEM ? { app: CLIENT_APP } : {}) })} onCreate={createClient} />,
     },
     {
       key: 'etiqueta',
       label: 'Etiqueta',
       cell: (t) => (
-        <Editable label="Etiqueta" value={t.tag} kind="select" required options={opt(TAG_INFO)} noConfirm onSave={async (v) => patch(t.id, { tag: (v as DailyTag) || t.tag })}>
+        <Editable disabled={!!t.shared} label="Etiqueta" value={t.tag} kind="select" required options={opt(TAG_INFO)} noConfirm onSave={async (v) => patch(t.id, { tag: (v as DailyTag) || t.tag })}>
           <Pill cls={TAG_INFO[t.tag].cls}>{TAG_INFO[t.tag].label}</Pill>
         </Editable>
       ),
@@ -603,7 +670,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'empieza',
       label: 'Empieza',
       cell: (t) => (
-        <Editable label="Empieza" value={t.start} kind="date" noConfirm onSave={async (v) => patch(t.id, { start: (v as string) || null })}>
+        <Editable disabled={!!t.shared} label="Empieza" value={t.start} kind="date" noConfirm onSave={async (v) => patch(t.id, { start: (v as string) || null })}>
           <span className="whitespace-nowrap text-zinc-300">{showDate(t.start) || '—'}</span>
         </Editable>
       ),
@@ -612,7 +679,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       key: 'entrega',
       label: 'Entrega',
       cell: (t) => (
-        <Editable label="Entrega" value={t.due} kind="date" noConfirm onSave={async (v) => patch(t.id, { due: (v as string) || null })}>
+        <Editable disabled={!!t.shared} label="Entrega" value={t.due} kind="date" noConfirm onSave={async (v) => patch(t.id, { due: (v as string) || null })}>
           <span className="whitespace-nowrap text-zinc-300">{showDate(t.due) || '—'}</span>
         </Editable>
       ),
@@ -622,7 +689,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       label: 'Descripción',
       noClamp: true,
       cell: (t) => (
-        <Editable label="Descripción" value={t.description} noConfirm onSave={async (v) => patch(t.id, { description: String(v ?? '') })}>
+        <Editable disabled={!!t.shared} label="Descripción" value={t.description} noConfirm onSave={async (v) => patch(t.id, { description: String(v ?? '') })}>
           <span className="line-clamp-2 text-xs text-zinc-400">{t.description || 'Agregar descripción'}</span>
         </Editable>
       ),
@@ -654,7 +721,6 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
 
   return (
     <div>
-      {!showArchived && !compact && <AssignedToMe />}
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <p className="text-sm text-zinc-400">
           {counts.abiertas} abiertas · <span className="text-rose-300">{counts.atrasadas} atrasadas</span> · <span className="text-amber-300">{counts.hoy} vencen en menos de un día</span>
