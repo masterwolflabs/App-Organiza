@@ -22,10 +22,16 @@ export const AssignedToMe: React.FC = () => {
       if (live) setRows(((data ?? []) as Row[]).filter((r) => r.task?.status !== 'listo'));
     };
     load();
-    const t = setInterval(() => document.visibilityState === 'visible' && load(), 60000);
+    // New tasks show up on their own (Emanuel, 2026-11-29: an assigned task «no le salía»): on focus + every 15 s.
+    const t = setInterval(() => document.visibilityState === 'visible' && load(), 15000);
+    const onFocus = () => load();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
     return () => {
       live = false;
       clearInterval(t);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, []);
   if (!rows.length) return null;
