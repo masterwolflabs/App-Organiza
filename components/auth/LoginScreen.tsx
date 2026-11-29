@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Cloud, Loader2 } from 'lucide-react';
 import { APP } from '@/app.config';
 import { supabase } from '@/lib/supabaseClient';
 import { Brand } from '@/components/shell/Brand';
 import { AmbientBackdrop } from '@/components/shell/AmbientBackdrop';
+import { McAvatar } from '@/components/calendar/McAvatar';
+import { INVITE_KEY } from '@/components/people/PersonInvites';
+
+type InviteInfo = { kind: 'colaborador' | 'cliente'; person_name: string; owner_name: string; owner_avatar: string | null; app: string | null; status: string };
 
 /**
  * Login compartido: la misma cuenta sirve en la nube y en todas las apps
@@ -20,6 +24,19 @@ export const LoginScreen: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [info, setInfo] = useState('');
+  // ✉️ Llegó con un link de invitación: «X te invitó… Únete ahora» y parte en «Crear cuenta».
+  const [invite, setInvite] = useState<InviteInfo | null>(null);
+  useEffect(() => {
+    const token = localStorage.getItem(INVITE_KEY);
+    if (!token) return;
+    supabase.rpc('invite_info', { p_token: token }).then(({ data }) => {
+      const i = ((data ?? []) as InviteInfo[])[0];
+      if (i?.status !== 'abierta') return;
+      setInvite(i);
+      setMode('signup');
+      setName(i.kind === 'colaborador' ? i.person_name : '');
+    });
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +73,21 @@ export const LoginScreen: React.FC = () => {
       <div className="w-full max-w-sm space-y-5 rounded-3xl border border-white/10 bg-[#0c0f15]/80 p-8 shadow-2xl backdrop-blur-xl">
         <div className="flex flex-col items-center gap-3 text-center">
           <Brand />
-          <p className="text-sm text-zinc-400">{APP.description}</p>
+          {invite ? (
+            <div className="w-full rounded-2xl border border-sky-400/20 bg-sky-500/[0.07] p-4">
+              <div className="mx-auto mb-2 w-fit">
+                <McAvatar name={invite.owner_name} url={invite.owner_avatar} size={40} />
+              </div>
+              <p className="text-sm font-semibold text-white">{invite.owner_name} te invitó</p>
+              <p className="mt-1 text-xs text-zinc-400">
+                {invite.kind === 'cliente'
+                  ? 'Crea tu cuenta para seguir tu proyecto con ellos.'
+                  : `A ser parte del ecosistema que están creando${invite.app ? ` (${invite.app})` : ''}. Únete ahora.`}
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-zinc-400">{APP.description}</p>
+          )}
         </div>
 
         <button onClick={google} className="theme-fixed flex w-full items-center justify-center gap-3 rounded-xl bg-white px-4 py-3 text-sm font-semibold text-zinc-900 hover:bg-zinc-100">

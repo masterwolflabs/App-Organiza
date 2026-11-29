@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { BadgeCheck, Check, ChevronDown, ExternalLink, Loader2, Plus, Search, UserPlus, UserRound } from 'lucide-react';
 import { McAvatar } from '@/components/calendar/McAvatar';
 import { APP } from '@/app.config';
+import { supabase } from '@/lib/supabaseClient';
 
 /**
  * Picker for a client or a person (Moisés, 2026-10-18 — "como Notion, pero más
@@ -29,6 +30,50 @@ export const EntitySub: React.FC<{ entity: Entity }> = ({ entity }) =>
   ) : entity.sub ? (
     <span className="block truncate text-[11px] text-zinc-500">{entity.sub}</span>
   ) : null;
+
+/**
+ * ✉️ «Invitar usuario» (Emanuel, 2026-11-29): creates (or reuses) the invite link of this person / client and
+ * shows it ready to copy (it goes by WhatsApp). The link opens Master Planner: sign up → data → Aceptar.
+ */
+const INVITE_BASE = 'https://masterplanner-app.vercel.app/?invite=';
+export const InviteLink: React.FC<{ kind: 'colaborador' | 'cliente'; refId: string; name: string; app: string; compact?: boolean }> = ({ kind, refId, name, app, compact }) => {
+  const [link, setLink] = React.useState<string | null | 'error'>(null);
+  const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => {
+    let live = true;
+    supabase.rpc('create_invite', { p_kind: kind, p_ref: refId, p_app: app }).then(({ data }) => {
+      if (live) setLink(data ? `${INVITE_BASE}${data}` : 'error');
+    });
+    return () => {
+      live = false;
+    };
+  }, [kind, refId, app]);
+  const copy = async () => {
+    if (!link || link === 'error') return;
+    await navigator.clipboard.writeText(`Hola ${name.split(' ')[0]}, te invito a unirte a nuestro equipo en Master Wolf: ${link}`).catch(() => null);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2500);
+  };
+  return (
+    <span onClick={(e) => e.stopPropagation()} className={`block rounded-lg bg-sky-500/10 ${compact ? 'mx-1 mb-1 px-2 py-1.5' : 'mt-2 px-2.5 py-2'} text-left text-[11px] text-sky-200`}>
+      {link === null ? (
+        <span className="flex items-center gap-1.5 text-zinc-400"><Loader2 className="h-3 w-3 animate-spin" /> Creando el link…</span>
+      ) : link === 'error' ? (
+        <span className="text-rose-300">No se pudo crear el link. ¿{name} está en Recursos humanos?</span>
+      ) : (
+        <span className="flex items-center gap-2">
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold">✉️ Link de invitación para {name}</span>
+            <span className="block truncate text-zinc-500">{link}</span>
+          </span>
+          <button type="button" onClick={copy} className="shrink-0 rounded-md bg-sky-500 px-2 py-1 font-semibold text-white hover:bg-sky-400">
+            {copied ? '¡Copiado!' : 'Copiar'}
+          </button>
+        </span>
+      )}
+    </span>
+  );
+};
 
 /** The chosen value as it reads in a field / cell: photo + bold name. */
 export const EntityChip: React.FC<{ entity?: Entity | null; placeholder?: string; size?: number }> = ({ entity, placeholder = '—', size = 24 }) =>
@@ -258,11 +303,7 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
             )
           )}
           {err && <p className="px-2 pb-1 text-xs text-rose-300">{err}</p>}
-          {inviting && (
-            <p className="mx-1 mb-1 rounded-lg bg-sky-500/10 px-2 py-1.5 text-[11px] text-sky-200">
-              ✉️ Invitar a <b>{inviting.name}</b>: la invitación por correo llega en el próximo paso.
-            </p>
-          )}
+          {inviting && <InviteLink compact kind="colaborador" refId={inviting.id} name={inviting.name} app="Master Planner" />}
           {noneLabel && !q && (
             <button type="button" onClick={() => onPick(null)} onMouseEnter={() => setActive(0)} className={`${row} text-zinc-400 ${rows[active] === null ? 'bg-white/[0.06]' : 'hover:bg-white/[0.06]'}`}>
               <span className="h-6 w-6 shrink-0 rounded-full border border-white/10" />

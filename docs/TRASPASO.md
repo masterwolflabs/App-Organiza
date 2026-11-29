@@ -267,3 +267,9 @@ Evolución de la IA existente (no es otro agente). Cerebro = la nube (`App-Maste
 - **Buscar** en el menú de personas: solo con el **correo exacto** (`find_account_by_email`) → «👤 Usuario · Agregar». Nunca una lista de todos (registro abierto). En los menús de clientes no aplica.
 - Master Planner: los nombres de la Daily se crean solos en Recursos humanos (para poder ponerles correo); **📥 Te asignaron** arriba de la Daily = tareas de la Daily de otros donde soy el ejecutor conectado (`my_assigned_tasks`, solo lectura por ahora).
 - Siguiente etapa: invitaciones por correo; cambiar el estado de una tarea asignada desde mi cuenta.
+
+## ✉️ Invitaciones por link (2026-11-29, SQL 56)
+- «Invitar usuario» (menú de personas en las 4 apps + tarjetas de Master Cloud, también clientes) llama `create_invite(kind, ref, app)` → token; el link es `https://masterplanner-app.vercel.app/?invite=<token>` (se copia con un saludo para WhatsApp). `ref` = id o nombre (la Daily guarda nombres).
+- `app/page.tsx` guarda el token en localStorage (`mw-invite`) antes del login; `LoginScreen` muestra «X te invitó… Únete ahora» (`invite_info`, también para anon) y parte en «Crear cuenta».
+- `components/people/PersonInvites.tsx`: 1) datos obligatorios (nombre, apellido, nacimiento, teléfono → ✓ Verificado), 2) Aceptar / Ver más tarde (sessionStorage) / Rechazar, 3) tras el primer Aceptar de una cuenta: «¿aceptar automático las próximas?» → `mw_invite_prefs`. Sirve igual para el «¿Eres tú?» por correo.
+- Clientes: `mc_clients.user_id` + texto propio; qué ven se define después. Fase 2 pendiente: tareas compartidas en la Daily del invitado con estado sincronizado.
