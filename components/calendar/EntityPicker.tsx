@@ -2,7 +2,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BadgeCheck, Check, ChevronDown, ExternalLink, Loader2, Plus, Search, UserRound } from 'lucide-react';
+import { BadgeCheck, Check, ChevronDown, ExternalLink, Loader2, Plus, Search, UserPlus, UserRound } from 'lucide-react';
 import { McAvatar } from '@/components/calendar/McAvatar';
 import { APP } from '@/app.config';
 
@@ -106,6 +106,9 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
     };
   }, [q, onFindAccount]);
   const isEmail = EMAIL_RE.test(q.trim());
+  // «Invitar usuario» (Emanuel, 2026-11-29): under whoever has no verified account. What the invite does = next step.
+  const canInvite = (x: Entity) => !!onFindAccount && !x.verified && x.id.toLowerCase() !== 'claude';
+  const [inviting, setInviting] = useState<Entity | null>(null);
   const addAccount = async (acc: FoundAccount) => {
     if (!onAddAccount || busy) return;
     setBusy(true);
@@ -255,6 +258,11 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
             )
           )}
           {err && <p className="px-2 pb-1 text-xs text-rose-300">{err}</p>}
+          {inviting && (
+            <p className="mx-1 mb-1 rounded-lg bg-sky-500/10 px-2 py-1.5 text-[11px] text-sky-200">
+              ✉️ Invitar a <b>{inviting.name}</b>: la invitación por correo llega en el próximo paso.
+            </p>
+          )}
           {noneLabel && !q && (
             <button type="button" onClick={() => onPick(null)} onMouseEnter={() => setActive(0)} className={`${row} text-zinc-400 ${rows[active] === null ? 'bg-white/[0.06]' : 'hover:bg-white/[0.06]'}`}>
               <span className="h-6 w-6 shrink-0 rounded-full border border-white/10" />
@@ -277,7 +285,25 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
                 <McAvatar name={x.name} url={x.avatar_url} size={26} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold text-white">{x.name}</span>
-                  <EntitySub entity={x} />
+                  {canInvite(x) ? (
+                    <span className="flex min-w-0 items-center gap-1 truncate text-[11px] text-zinc-500">
+                      {x.sub && <span className="truncate">{x.sub} ·</span>}
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        data-help="Todavía no tiene cuenta conectada"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setInviting(x);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300/80 hover:text-sky-200"
+                      >
+                        <UserPlus className="h-3 w-3" /> Invitar usuario
+                      </span>
+                    </span>
+                  ) : (
+                    <EntitySub entity={x} />
+                  )}
                 </span>
                 {(values ? values.includes(x.id) : x.id === value) && <Check className="h-4 w-4 shrink-0 text-sky-300" />}
               </button>
