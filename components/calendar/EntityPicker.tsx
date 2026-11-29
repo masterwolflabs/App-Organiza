@@ -4,6 +4,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ExternalLink, Loader2, Plus, Search } from 'lucide-react';
 import { McAvatar } from '@/components/calendar/McAvatar';
+import { APP } from '@/app.config';
 
 /**
  * Picker for a client or a person (Moisés, 2026-10-18 — "como Notion, pero más
@@ -56,8 +57,9 @@ export function directoryFor(newLabel?: string): { label: string; tab: string } 
   if (k.includes('colaborador') || k.includes('trabajador')) return { label: 'Colaboradores', tab: 'trabajadores' };
   return k ? { label: 'Personas', tab: 'personal' } : null;
 }
-// The directory lives in Recursos humanos (/equipo), wherever the menu is opened (Empresa, Mente Maestra…).
-export const directoryHref = (tab: string) => `${typeof window !== 'undefined' ? window.location.origin : ''}/equipo#master-cloud/${tab}`;
+// The directory lives in Recursos humanos of App Master Cloud (/equipo) — Master Planner has no /equipo
+// page of its own (it gave a 404), so the link always goes to the cloud.
+export const directoryHref = (tab: string) => `${APP.cloudUrl.replace(/\/$/, '')}/equipo#master-cloud/${tab}`;
 
 /** The floating list (portal: glass sections trap fixed overlays). */
 export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, onPick, onClose, noneLabel, newLabel = 'Nuevo', onCreate, directory }) => {
