@@ -7,7 +7,7 @@ import { McAvatar } from '@/components/calendar/McAvatar';
 import { useAsk } from '@/components/ui/confirm';
 import { FloatingPanel, NameMenu, SectionCtx, SectionSettings, useStuck } from '@/components/tables/section';
 import { KIND_OPS, OP_LABEL, passes, type ColKind, type Filter, type FilterOp } from '@/components/tables/table';
-import { LANES, STATUS_INFO, TAG_INFO, laneOf, lanesOf, moveToLane, priorityOf, showDate, type DailyLane, type DailyTask } from '@/utils/daily';
+import { LANES, STATUS_INFO, TAG_INFO, asStatus, laneOf, lanesOf, moveToLane, priorityOf, showDate, type DailyLane, type DailyTask } from '@/utils/daily';
 
 /**
  * Tablero de la Daily (Emanuel, 2026-10-28) — under the table, like Notion's "Tablero": one column per
@@ -32,7 +32,7 @@ const EMPTY: Prefs = { filters: [], sort: 'prioridad', hidden: [] };
 type Prop = { key: string; label: string; kind: ColKind; values: (t: DailyTask) => string[] };
 const PROPS: Prop[] = [
   { key: 'nombre', label: 'Nombre', kind: 'text', values: (t) => [t.title] },
-  { key: 'estado', label: 'Estado', kind: 'select', values: (t) => [STATUS_INFO[t.status].label] },
+  { key: 'estado', label: 'Estado', kind: 'select', values: (t) => [STATUS_INFO[asStatus(t.status)].label] },
   { key: 'etiqueta', label: 'Etiqueta', kind: 'select', values: (t) => [TAG_INFO[t.tag].label] },
   { key: 'app', label: 'Aplicación', kind: 'select', values: (t) => [t.app] },
   { key: 'ejecutor', label: 'Ejecutor', kind: 'select', values: (t) => t.executors },
@@ -373,7 +373,7 @@ export const DailyBoard: React.FC<{
                     <p className="line-clamp-3 pr-5 text-sm font-semibold leading-snug text-white">{t.title}</p>
                     <div className="flex flex-wrap gap-1">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${TAG_INFO[t.tag].cls}`}>{TAG_INFO[t.tag].label}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_INFO[t.status].cls}`}>{STATUS_INFO[t.status].label}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_INFO[asStatus(t.status)].cls}`}>{STATUS_INFO[asStatus(t.status)].label}</span>
                     </div>
                     {t.permission?.trim() && lane.id === 'permiso' && (
                       <p className="flex items-start gap-1.5 rounded-lg bg-amber-500/10 px-2 py-1.5 text-xs text-amber-200">

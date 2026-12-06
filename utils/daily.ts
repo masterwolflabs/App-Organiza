@@ -54,6 +54,9 @@ export const STATUS_INFO: Record<DailyStatus, { label: string; cls: string }> = 
   por_aprobar: { label: 'Por aprobar', cls: 'bg-amber-500/15 text-amber-200 ring-amber-400/30' },
   listo: { label: 'Listo', cls: 'bg-emerald-500/15 text-emerald-200 ring-emerald-400/30' },
 };
+/** Un estado que la app no conoce (ej. «pendiente» escrito a mano o por un script) cuenta como «Sin empezar»:
+ *  nunca debe tumbar la página (Moisés, 2026-12-06: «This page couldn't load» por 4 tareas en «pendiente»). */
+export const asStatus = (s: unknown): DailyStatus => (typeof s === 'string' && Object.prototype.hasOwnProperty.call(STATUS_INFO, s) ? (s as DailyStatus) : 'sin_empezar');
 export const TAG_INFO: Record<DailyTag, { label: string; cls: string; rank: number }> = {
   urgente_importante: { label: '🔥 Urgente e importante', cls: 'bg-rose-500/15 text-rose-200 ring-rose-400/30', rank: 0 },
   importante: { label: '⭐ Importante', cls: 'bg-amber-500/15 text-amber-200 ring-amber-400/30', rank: 1 },

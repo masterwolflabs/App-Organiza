@@ -26,6 +26,7 @@ import {
   DEFAULT_PEOPLE,
   isClaude,
   STATUS_INFO,
+  asStatus,
   TAG_INFO,
   newId,
   priorityOf,
@@ -167,7 +168,7 @@ const TaskProperties: React.FC<{ id: string }> = ({ id }) => {
     ['Ejecutor', User, <PeopleCell key="e" value={t.executors} entities={d.entities} photoOf={d.photoOf} onChange={(v) => d.patch(t.id, { executors: v })} onCreate={d.createPerson} accounts={d.accounts} />],
     ['Empieza', CalendarDays, <Editable key="s" label="Empieza" value={t.start} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { start: (v as string) || null })}>{showDate(t.start) || empty}</Editable>],
     ['Entrega', CalendarDays, <Editable key="d" label="Entrega" value={t.due} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { due: (v as string) || null })}>{showDate(t.due) || empty}</Editable>],
-    ['Estado', Loader, <Editable key="st" label="Estado" value={t.status} kind="select" required options={d.statusOptions} noConfirm onSave={async (v) => d.patch(t.id, { status: (v as DailyStatus) || t.status })}><Pill cls={STATUS_INFO[t.status].cls}>{STATUS_INFO[t.status].label}</Pill></Editable>],
+    ['Estado', Loader, <Editable key="st" label="Estado" value={t.status} kind="select" required options={d.statusOptions} noConfirm onSave={async (v) => d.patch(t.id, { status: (v as DailyStatus) || t.status })}><Pill cls={STATUS_INFO[asStatus(t.status)].cls}>{STATUS_INFO[asStatus(t.status)].label}</Pill></Editable>],
     ['Prioridad', Sigma, <div key="p" className={`font-semibold ${PRIORITY_TONE[p.tone]}`}>{p.text}</div>],
     ['Etiqueta', CircleDot, <Editable key="t" label="Etiqueta" value={t.tag} kind="select" required options={d.tagOptions} noConfirm onSave={async (v) => d.patch(t.id, { tag: (v as DailyTag) || t.tag })}><Pill cls={TAG_INFO[t.tag].cls}>{TAG_INFO[t.tag].label}</Pill></Editable>],
     ['Cliente', Users, <PeopleCell key="c" kind={CLIENTE} value={t.clients ?? []} entities={d.clientEntities} photoOf={d.clientPhotoOf} onChange={(v) => d.patch(t.id, { clients: v })} onCreate={d.createClient} />],
@@ -287,7 +288,12 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     views.set(`${TABLE}::campos`, { ...cf, fields: [...(cf.fields ?? []), { id: 'dep', name: 'Depende de', type: 'relation', relation: { table: TABLE, reverseId: null } }], values: cf.values ?? {} });
   }, [views]);
 
-  const doc: DailyDoc = saved ?? { tasks: [] };
+  // Estados desconocidos → «Sin empezar» al mostrar (no se reescribe nada hasta que alguien edite la tarea).
+  const doc: DailyDoc = useMemo(() => {
+    const d = saved ?? { tasks: [] };
+    const tasks = Array.isArray(d.tasks) ? d.tasks : [];
+    return tasks.every((t) => asStatus(t.status) === t.status) && tasks === d.tasks ? d : { ...d, tasks: tasks.map((t) => (asStatus(t.status) === t.status ? t : { ...t, status: asStatus(t.status) })) };
+  }, [saved]);
   const people = Array.from(new Set([...(labs ? DEFAULT_PEOPLE : [name].filter(Boolean)), ...(doc.people ?? [])]));
   const apps = Array.from(new Set([...(labs ? DEFAULT_APPS : []), ...(doc.apps ?? []), ...doc.tasks.map((t) => t.app).filter(Boolean)]));
   // Always build on the latest saved list (a page left open must not undo edits made meanwhile).
@@ -379,7 +385,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       if (v && (f.op === 'no_es' || f.op === 'no_contiene')) {
         const ok = (label: string) => (f.op === 'no_es' ? lower(label) !== v : !lower(label).includes(v));
         if (f.col === 'etiqueta' && !ok(TAG_INFO[out.tag ?? 'importante'].label)) out.tag = (Object.keys(TAG_INFO) as DailyTag[]).find((k) => ok(TAG_INFO[k].label)) ?? out.tag;
-        if (f.col === 'estado' && !ok(STATUS_INFO[out.status ?? 'sin_empezar'].label)) out.status = (Object.keys(STATUS_INFO) as DailyStatus[]).find((k) => ok(STATUS_INFO[k].label)) ?? out.status;
+        if (f.col === 'estado' && !ok(STATUS_INFO[asStatus(out.status)].label)) out.status = (Object.keys(STATUS_INFO) as DailyStatus[]).find((k) => ok(STATUS_INFO[k].label)) ?? out.status;
         continue;
       }
       if (!v || !['es', 'en', 'contiene'].includes(f.op)) continue;
@@ -645,7 +651,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       label: 'Estado',
       cell: (t) => (
         <Editable label="Estado" value={t.status} kind="select" required options={statusOptions} noConfirm onSave={async (v) => patch(t.id, { status: (v as DailyStatus) || t.status })}>
-          <Pill cls={STATUS_INFO[t.status].cls}>{STATUS_INFO[t.status].label}</Pill>
+          <Pill cls={STATUS_INFO[asStatus(t.status)].cls}>{STATUS_INFO[asStatus(t.status)].label}</Pill>
         </Editable>
       ),
     },
