@@ -143,6 +143,22 @@ export const HorarioView: React.FC = () => {
       /* modo privado */
     }
   };
+  // Tablero ⏱️ Por hora (alineado, lo largo se ve largo) o 📚 Agrupado (juntitas) — Emanuel, 2026-12-14.
+  const [byHour, setByHourState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('organiza-board-by-hour') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const setByHour = (v: boolean) => {
+    setByHourState(v);
+    try {
+      localStorage.setItem('organiza-board-by-hour', v ? '1' : '0');
+    } catch {
+      /* modo privado */
+    }
+  };
   const [focusToday, setFocusTodayState] = useState<boolean>(() => {
     try {
       return localStorage.getItem('organiza-focus-today') !== '0';
@@ -385,7 +401,14 @@ export const HorarioView: React.FC = () => {
             <button type="button" aria-label="Semana anterior" onClick={() => setWeekShift((w) => w - 1)} className="rounded-lg p-1.5 text-zinc-400 ring-1 ring-white/10 hover:bg-white/[0.06] hover:text-white"><ChevronLeft className="h-4 w-4" /></button>
             <span className="min-w-36 text-center text-sm font-semibold text-zinc-200">{weekStart.getDate()} {MONTHS_SHORT[weekStart.getMonth()]} – {addDays(weekStart, 6).getDate()} {MONTHS_SHORT[addDays(weekStart, 6).getMonth()]}</span>
             <button type="button" aria-label="Semana siguiente" onClick={() => setWeekShift((w) => w + 1)} className="rounded-lg p-1.5 text-zinc-400 ring-1 ring-white/10 hover:bg-white/[0.06] hover:text-white"><ChevronRight className="h-4 w-4" /></button>
-            <button type="button" onClick={() => setFocusToday(!focusToday)} aria-pressed={focusToday} data-help="Lo que ya pasó en gris, hoy a todo color y lo que viene a media luz" className={`ml-auto rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ${focusToday ? 'bg-amber-500/15 text-amber-200 ring-amber-400/40' : 'text-zinc-400 ring-white/10 hover:bg-white/[0.06]'}`}>🎯 Enfocar hoy</button>
+            {view === 'tablero' && (
+              <div className="ml-auto flex rounded-lg p-0.5 text-xs font-semibold ring-1 ring-white/10" role="group" aria-label="Cómo ordenar el tablero">
+                {([[true, '⏱️ Por hora', 'Alineado por hora: lo que dura más se ve más alto'], [false, '📚 Agrupado', 'Las tareas de cada día juntitas, una debajo de la otra']] as const).map(([v, txt, help]) => (
+                  <button key={txt} type="button" onClick={() => setByHour(v)} aria-pressed={byHour === v} data-help={help} className={`rounded-md px-2.5 py-1 ${byHour === v ? 'bg-white/[0.1] text-white' : 'text-zinc-400 hover:text-zinc-200'}`}>{txt}</button>
+                ))}
+              </div>
+            )}
+            <button type="button" onClick={() => setFocusToday(!focusToday)} aria-pressed={focusToday} data-help="Lo que ya pasó en gris, hoy a todo color y lo que viene a media luz" className={`${view === 'tablero' ? '' : 'ml-auto'} rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ${focusToday ? 'bg-amber-500/15 text-amber-200 ring-amber-400/40' : 'text-zinc-400 ring-white/10 hover:bg-white/[0.06]'}`}>🎯 Enfocar hoy</button>
             <label className="flex items-center gap-1.5 text-xs text-zinc-400" data-help="Desde dónde parte cada día; lo de madrugada va al final">
               <span className="hidden sm:inline">☀️ Comenzar desde</span>
               <select value={dayStart} onChange={(e) => setDayStart(e.target.value)} className="rounded-lg bg-white/[0.05] px-2 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-white/10 outline-none">
@@ -416,7 +439,7 @@ export const HorarioView: React.FC = () => {
             {weekShift !== 0 && <button type="button" onClick={() => setWeekShift(0)} className="rounded-lg px-2.5 py-1 text-xs font-semibold text-sky-300 ring-1 ring-white/10 hover:bg-white/[0.06]">Esta semana</button>}
           </div>
         )}
-        {view === 'tablero' && <Board items={shown} labels={h.labels} streak={streakFor} status={weekShift === 0 ? todayStatus : undefined} weekStart={weekStart} occ={occ} planOf={h.planOf} onApply={(date, p) => h.setPlan(iso(date), p)} onUndo={() => step('undo')} markOf={markOf} dayStart={dayStart} focusToday={focusToday} parts={parts} show={show} onLabel={(id) => setFilter(filter === id ? null : id)} onPatch={patchAction} onOpen={setOpenId} onAdd={add} onMove={(id, weekday) => h.patchItem(id, { weekday })} />}
+        {view === 'tablero' && <Board items={shown} labels={h.labels} streak={streakFor} status={weekShift === 0 ? todayStatus : undefined} weekStart={weekStart} occ={occ} planOf={h.planOf} onApply={(date, p) => h.setPlan(iso(date), p)} onUndo={() => step('undo')} markOf={markOf} dayStart={dayStart} focusToday={focusToday} byHour={byHour} parts={parts} show={show} onLabel={(id) => setFilter(filter === id ? null : id)} onPatch={patchAction} onOpen={setOpenId} onAdd={add} onMove={(id, weekday) => h.patchItem(id, { weekday })} />}
         {view === 'semana' && <WeekGrid items={shown} labels={h.labels} ctx={{ weekStart, dayStart, focusToday, parts }} onOpen={setOpenId} onMove={(id, time) => h.patchItem(id, { time })} />}
         {view === 'mi-semana' && <WeekGrid items={[...h.publishedItems].filter((i) => !filter || i.label_id === filter).sort(byTime)} labels={h.labels} ctx={{ weekStart, dayStart, focusToday, parts }} onOpen={setOpenId} onMove={(id, time) => h.patchItem(id, { time })} schedules={h.schedules} />}
         {view === 'galeria' && <Gallery items={shown} labels={h.labels} ctx={{ weekStart, dayStart, focusToday, parts }} show={show} streak={streakFor} onOpen={setOpenId} />}
@@ -669,10 +692,10 @@ const Card: React.FC<{ item: Item; labels: Label[]; weather?: { emoji: string; t
       onPointerMove={(e) => { const h = hold.current; if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) endHold(); }}
       onPointerUp={endHold}
       onPointerCancel={endHold}
-      className={`relative z-10 block w-full overflow-hidden hz-card rounded-xl text-left ring-1 transition [-webkit-touch-callout:none] ${clash.length || crossed.length || warn ? 'ring-rose-400/60' : 'ring-white/10'} ${mark ? 'ai-mark' : ''}`}
+      className={`relative z-10 flex w-full flex-1 flex-col justify-start overflow-hidden hz-card rounded-xl text-left ring-1 transition [-webkit-touch-callout:none] ${clash.length || crossed.length || warn ? 'ring-rose-400/60' : 'ring-white/10'} ${mark ? 'ai-mark' : ''}`}
       style={{ ...tintCss(item.bg_color, item.border_color ?? (show.borde && label ? label.color : null)), ...(mark ? ({ ['--mark' as string]: mark } as React.CSSProperties) : {}) }}
     >
-      {show.portada && item.cover_url && <div className="h-16" style={coverCss(item.cover_url)} />}
+      {show.portada && item.cover_url && <div className="h-16 shrink-0" style={coverCss(item.cover_url)} />}
       <div className="space-y-2 p-3">
         <p className="flex items-center gap-2 font-semibold text-white">
           <ItemIcon value={item.icon || emojiFor(item.title)} />
@@ -854,7 +877,7 @@ const PartsForm: React.FC<{ value: Parts; onSave: (p: Parts) => void }> = ({ val
  * así en cada franja las columnas parten a la misma altura. Plegar una franja la pliega en toda la semana;
  * cada casilla lleva el degradado de esa hora y al fondo hay un sol, nubes o la luna según la hora.
  */
-const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; status?: (i: Item) => Status; weekStart?: Date; occ?: Occurrence[]; planOf?: (d: Date) => DayPlan | null; onApply?: (date: Date, p: { moves: Moves; extras?: Extra[] }) => void; onUndo?: () => void; markOf?: (id: string) => string | undefined; dayStart?: string; focusToday?: boolean; parts?: Parts; show?: Fields; onLabel?: (id: string) => void; onPatch?: (i: Item, p: Partial<Item>) => void; onAdd: (d: number, time?: string) => void; onMove: (id: string, d: number) => void }> = ({ items, labels, streak, status, weekStart, occ = [], planOf, onApply, onUndo, markOf, dayStart = 'h:00:00', focusToday = false, parts = PARTS_DEFAULT, show = FIELDS_ALL, onLabel, onPatch, onOpen, onAdd, onMove }) => {
+const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; status?: (i: Item) => Status; weekStart?: Date; occ?: Occurrence[]; planOf?: (d: Date) => DayPlan | null; onApply?: (date: Date, p: { moves: Moves; extras?: Extra[] }) => void; onUndo?: () => void; markOf?: (id: string) => string | undefined; dayStart?: string; focusToday?: boolean; byHour?: boolean; parts?: Parts; show?: Fields; onLabel?: (id: string) => void; onPatch?: (i: Item, p: Partial<Item>) => void; onAdd: (d: number, time?: string) => void; onMove: (id: string, d: number) => void }> = ({ items, labels, streak, status, weekStart, occ = [], planOf, onApply, onUndo, markOf, dayStart = 'h:00:00', focusToday = false, byHour = true, parts = PARTS_DEFAULT, show = FIELDS_ALL, onLabel, onPatch, onOpen, onAdd, onMove }) => {
   // 🌤️ Aviso del clima por tarjeta (el pronóstico por hora alcanza 10 días).
   const wxBoard = useWeather().here;
   // Franjas plegadas o abiertas a mano. Sin tocar: si la semana es esta, se pliega lo que ya pasó hoy.
@@ -1028,13 +1051,25 @@ const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; s
                     actividad queda a la misma altura todos los días y donde un día no tiene nada queda un hueco suave. */}
                 {!folded && (() => {
                   const inPart = days.map((x) => x.entries.filter((e) => partOf(e.start, parts) === k));
-                  const slots = [...new Set(inPart.flat().map((e) => e.start))].sort((a, b) => a - b);
-                  const rowOf = (m: number) => slots.indexOf(m) + 2; // la fila 1 es el margen de arriba
+                  const allSlots = [...new Set(inPart.flat().map((e) => e.start))].sort((a, b) => a - b);
+                  // 📚 Agrupado: cada día usa solo sus propias horas, así quedan juntitas sin huecos.
+                  const rowsN = byHour ? allSlots.length : Math.max(0, ...inPart.map((mine) => new Set(mine.map((e) => e.start)).size));
                   return (
-                    <div className="grid gap-x-3 gap-y-2" style={{ ...cols, gridColumn: '1 / -1', gridTemplateRows: `0px repeat(${slots.length + 1}, auto)` }}>
+                    <div className="grid gap-x-3 gap-y-2" style={{ ...cols, gridColumn: '1 / -1', gridTemplateRows: `0px repeat(${rowsN + 1}, auto)` }}>
                       {days.map((x, c) => {
                         const mine = inPart[c];
-                        const last = mine.length ? rowOf(mine[mine.length - 1].start) : 1;
+                        const slots = byHour ? allSlots : [...new Set(mine.map((e) => e.start))].sort((a, b) => a - b);
+                        const rowOf = (m: number) => slots.indexOf(m) + 2; // la fila 1 es el margen de arriba
+                        // Lo largo se ve largo (Emanuel, 2026-12-14): cada tarjeta baja por las filas que dura,
+                        // hasta su hora de término o hasta la siguiente actividad de ese mismo día (sin pisarla).
+                        const ownStarts = [...new Set(mine.map((e) => e.start))];
+                        const endRow = (m: number) => {
+                          const end = Math.max(...mine.filter((e) => e.start === m).map((e) => e.end));
+                          const next = Math.min(Infinity, ...ownStarts.filter((s) => s > m));
+                          const stop = slots.find((s) => s > m && (s >= end || s >= next));
+                          return !byHour || stop === undefined ? rowOf(m) + 1 : rowOf(stop);
+                        };
+                        const last = mine.length ? Math.max(...ownStarts.map(endRow)) - 1 : 1;
                         const { plan, dayItems, dayOcc, morning } = x;
                         return (
                           <React.Fragment key={x.name}>
@@ -1044,13 +1079,13 @@ const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; s
                               const here = mine.filter((e) => e.start === m);
                               if (!here.length) return null;
                               return (
-                                <div key={m} {...drop(x.d)} className="space-y-2 px-2" style={{ gridColumn: c + 1, gridRow: rowOf(m) }}>
-                                  {here.map((e) => {
+                                <div key={m} {...drop(x.d)} className="flex flex-col gap-2 px-2" style={{ gridColumn: c + 1, gridRow: `${rowOf(m)} / ${endRow(m)}` }}>
+                                  {here.map((e, n) => {
                                     const st = e.kind === 'item' ? status?.(e.i) ?? null : null;
                                     const live = e.kind === 'item' ? liveStatus(st, x.rel(e.start), x.rel(e.end), x.nowRel, x.passed(k)) : null;
                                     return (
                                       // Atrasada todavía se puede hacer: no va en gris.
-                                      <div key={e.key} className={live?.label === '⏳ Atrasada' ? '' : x.tone(e)}>
+                                      <div key={e.key} className={`flex flex-col ${n === here.length - 1 ? 'flex-1' : ''} ${live?.label === '⏳ Atrasada' ? '' : x.tone(e)}`}>
                                         {e.kind === 'ev' ? evChip(e.o) : e.kind === 'extra' ? <ExtraCard x={e.x} /> : (() => {
                                           const i = e.i;
                                           return <Card item={i} labels={labels} weather={x.date ? hintFor(wxBoard, iso(x.date), plan?.moves?.[i.id]?.time ?? i.time) : null} crossed={[...new Set(overlaps(dayItems.filter((y) => y.id !== i.id && !plan?.moves?.[y.id]?.off).map((y) => ({ ...y, time: plan?.moves?.[y.id]?.time ?? y.time })), plan?.moves?.[i.id]?.time ?? i.time, i.minutes).map((y) => y.title))]} streak={streak?.(i, x.date ?? undefined)} live={live} clash={plan?.moves?.[i.id]?.off ? [] : clashes({ ...i, time: plan?.moves?.[i.id]?.time ?? i.time }, dayOcc)} move={plan?.moves?.[i.id]} ownTime={usual(i)} mark={markOf?.(i.id)} warn={morning?.items.some((y) => y.id === i.id) ? `Levántate antes: ${morning.event.ev.title} es a las ${fmtTime(morning.event.start)}` : undefined} show={show} onLabel={onLabel} onPatch={onPatch ? (p) => onPatch(i, p) : undefined} onOpen={onOpen} draggable />;
