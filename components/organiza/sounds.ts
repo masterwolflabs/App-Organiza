@@ -184,7 +184,7 @@ export function playOnce(k: SoundKind, id?: string) {
   try {
     const c = ctx();
     const s = find(k, id);
-    if (s.custom) {
+    if (s.url) { // archivo: propio (u:) o del equipo (e:) — los del equipo no tienen tonos y antes sonaban mudos
       // Si el archivo no carga (sin internet, borrado), suena el de fábrica: el aviso nunca queda mudo.
       void bufferOf(s).then((b) => (b ? playBuffer(c, b, false) : phrase(c, factoryOf(k)[0], c.currentTime + 0.02)));
       return;
@@ -203,7 +203,7 @@ export function playLoop(k: SoundKind, id?: string, max = 60): () => void {
   try {
     const c = ctx();
     const s = find(k, id);
-    if (s.custom) {
+    if (s.url) { // archivo: propio (u:) o del equipo (e:) — los del equipo no tienen tonos y antes sonaban mudos
       // Propio: el archivo en bucle (si no carga, el de fábrica en bucle), hasta cerrarlo o `max` segundos.
       let halt: (() => void) | undefined;
       let fallback: (() => void) | undefined;
