@@ -622,6 +622,9 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
             <b className={`line-clamp-2 font-semibold text-white ${t.status === 'listo' ? 'line-through opacity-60' : ''}`}>{t.title}</b>
           </Editable>
           {t.fast && <span className="shrink-0 text-xs" data-help="Tarea fast: máximo 10 minutos">🏃</span>}
+          {t.from === 'Duet' && (
+            <span className="mt-0.5 shrink-0 rounded-full border border-violet-400/40 px-1.5 text-[10px] font-semibold text-violet-300" data-help="Esta tarea viene de Duet">Duet</span>
+          )}
           {t.by && !isClaude(t.by) && (
             <span className="mt-0.5 shrink-0" data-help={`${t.by} le cambió el estado desde su cuenta${t.byAt ? ` · ${new Date(t.byAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`}>
               <McAvatar name={t.by} url={photoOf(t.by)} size={16} />
