@@ -64,3 +64,18 @@ export function arrivedAfter(loaded: { id: string; created_at: string }[]): (id:
   const last = loaded.length ? new Date(loaded[loaded.length - 1].created_at).getTime() : 0;
   return (id, createdAt) => !ids.has(id) && new Date(createdAt).getTime() >= last;
 }
+
+/**
+ * Para `channel.subscribe(...)`: lo que llegó mientras el canal en vivo estaba caído no se repite solo,
+ * así que al reconectarse se vuelve a leer.
+ */
+export function onReconnect(reload: () => void) {
+  let dropped = false;
+  return (status: string) => {
+    if (status !== 'SUBSCRIBED') dropped = true;
+    else if (dropped) {
+      dropped = false;
+      reload();
+    }
+  };
+}

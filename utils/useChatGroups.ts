@@ -6,7 +6,7 @@ import { ActiveSession } from '@/types/auth';
 import { AccountProfile, CommunityMessage, Conversation, SupportAttachment } from '@/types/community';
 import { attachmentLabel, FILES_BUCKET, uploadChatFile } from '@/utils/useCommunityAccounts';
 import { compressImageForNote } from '@/utils/image';
-import { arrivedAfter, readAll } from '@/utils/readAll';
+import { arrivedAfter, onReconnect, readAll } from '@/utils/readAll';
 import { appOf, ChatScope, scopeQuery, sendAppFor } from '@/utils/chatScope';
 
 // Real chat groups (schema.sql "2026-10-04, grupos de chat"). Each group is a
@@ -136,7 +136,7 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
           return p.eventType === 'DELETE' ? rest : [...rest, row];
         });
       })
-      .subscribe();
+      .subscribe(onReconnect(load));
     return () => {
       if (deliverTimer) clearTimeout(deliverTimer);
       supabase.removeChannel(channel);

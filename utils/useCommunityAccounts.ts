@@ -5,7 +5,7 @@ import { appMatches, appOf, ChatScope, scopeQuery, sendAppFor } from '@/utils/ch
 import { supabase } from '@/lib/supabaseClient';
 import { ActiveSession } from '@/types/auth';
 import { AccountProfile, CommunityMessage, Conversation, SupportAttachment } from '@/types/community';
-import { arrivedAfter, readAll } from '@/utils/readAll';
+import { arrivedAfter, onReconnect, readAll } from '@/utils/readAll';
 
 // Every real "Personas" conversation id is namespaced with this prefix so
 // app/page.tsx's handleSendCommunityMessage can tell a real account apart
@@ -107,7 +107,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
     const alive = () => !cancelled;
     const key = `${session.userId}|${scope.filter ?? ''}`;
 
-    (async () => {
+    const load = async () => {
       // Otra cuenta: lo de la anterior no se queda a la vista mientras carga.
       if (!shown.current?.startsWith(session.userId)) {
         if (shown.current) {
@@ -176,7 +176,8 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
       });
       // My app received everything addressed to me → senders see ✓✓.
       supabase.rpc('mark_dm_delivered').then(() => {});
-    })();
+    };
+    load();
 
     let deliverTimer: ReturnType<typeof setTimeout> | null = null;
     const markDeliveredSoon = () => {
@@ -244,7 +245,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
           });
         }
       )
-      .subscribe();
+      .subscribe(onReconnect(load));
 
     return () => {
       cancelled = true;
