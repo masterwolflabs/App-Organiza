@@ -171,6 +171,7 @@ const TaskProperties: React.FC<{ id: string }> = ({ id }) => {
     ['Estado', Loader, <Editable key="st" label="Estado" value={t.status} kind="select" required options={d.statusOptions} noConfirm onSave={async (v) => d.patch(t.id, { status: (v as DailyStatus) || t.status })}><Pill cls={STATUS_INFO[asStatus(t.status)].cls}>{STATUS_INFO[asStatus(t.status)].label}</Pill></Editable>],
     ['Prioridad', Sigma, <div key="p" className={`font-semibold ${PRIORITY_TONE[p.tone]}`}>{p.text}</div>],
     ['Etiqueta', CircleDot, <Editable key="t" label="Etiqueta" value={t.tag} kind="select" required options={d.tagOptions} noConfirm onSave={async (v) => d.patch(t.id, { tag: (v as DailyTag) || t.tag })}><Pill cls={TAG_INFO[t.tag].cls}>{TAG_INFO[t.tag].label}</Pill></Editable>],
+    ['Fast', Loader, <button key="f" type="button" aria-pressed={!!t.fast} onClick={() => d.patch(t.id, { fast: !t.fast })} className="font-semibold">{t.fast ? '🏃 Sí, 10 minutos o menos' : <span className="text-zinc-900/40">No · tocar para marcar</span>}</button>],
     ['Cliente', Users, <PeopleCell key="c" kind={CLIENTE} value={t.clients ?? []} entities={d.clientEntities} photoOf={d.clientPhotoOf} onChange={(v) => d.patch(t.id, { clients: v })} onCreate={d.createClient} />],
     [d.appLabel, LayoutGrid, <Editable key="a" label={d.appLabel} value={t.app} kind="select" required options={d.appOptions} noConfirm onSave={async (v) => d.patch(t.id, { app: String(v || t.app) })}>{t.app || empty}</Editable>],
     ['Descripción', AlignLeft, <Editable key="n" label="Descripción" value={t.description} noConfirm onSave={async (v) => d.patch(t.id, { description: String(v ?? '') })}>{t.description || empty}</Editable>],
@@ -550,16 +551,18 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
 
   const actions: TaskActions = { onArchive: (t) => patch(t.id, { archived: !fresh().tasks.find((x) => x.id === t.id)?.archived }), onDelete: remove };
 
+  // 🏃 Solo las fast: para despachar varias seguidas.
+  const [onlyFast, setOnlyFast] = useState(false);
   // Urgente e importante first, then what's due sooner; finished at the end.
   const rows = useMemo(
     () =>
-      [...doc.tasks.filter((t) => !!t.archived === showArchived), ...(showArchived ? [] : shared)].sort((a, b) => {
+      [...doc.tasks.filter((t) => !!t.archived === showArchived), ...(showArchived ? [] : shared)].filter((t) => !onlyFast || t.fast).sort((a, b) => {
         if (isNew(a) || isNew(b)) return Number(isNew(b)) - Number(isNew(a)) || b.order - a.order;
         const da = a.status === 'listo' ? 1 : 0;
         const db = b.status === 'listo' ? 1 : 0;
         return da - db || TAG_INFO[a.tag].rank - TAG_INFO[b.tag].rank || priorityOf(a, now).ms - priorityOf(b, now).ms || a.order - b.order;
       }),
-    [doc.tasks, shared, now, showArchived, isNew]
+    [doc.tasks, shared, now, showArchived, isNew, onlyFast]
   );
   const live = [...doc.tasks.filter((t) => !t.archived), ...shared];
   const counts = { abiertas: live.filter((t) => t.status !== 'listo').length, atrasadas: live.filter((t) => priorityOf(t, now).tone === 'late').length, hoy: live.filter((t) => priorityOf(t, now).tone === 'soon').length };
@@ -617,6 +620,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
           <Editable label="Nombre" value={t.title} noConfirm required autoEdit={writing === t.id} placeholder="Nueva tarea" onEditEnd={() => setWriting(null)} onSave={async (v) => patch(t.id, { title: String(v ?? '').trim() || t.title })}>
             <b className={`line-clamp-2 font-semibold text-white ${t.status === 'listo' ? 'line-through opacity-60' : ''}`}>{t.title}</b>
           </Editable>
+          {t.fast && <span className="shrink-0 text-xs" data-help="Tarea fast: máximo 10 minutos">🏃</span>}
           {t.by && !isClaude(t.by) && (
             <span className="mt-0.5 shrink-0" data-help={`${t.by} le cambió el estado desde su cuenta${t.byAt ? ` · ${new Date(t.byAt).toLocaleString('es-CL', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}`}>
               <McAvatar name={t.by} url={photoOf(t.by)} size={16} />
@@ -743,8 +747,13 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
             {showArchived ? '← Volver a las tareas' : `Ver archivadas (${doc.tasks.filter((t) => t.archived).length})`}
           </button>
         )}
+        {(onlyFast || live.some((t) => t.fast && t.status !== 'listo')) && (
+          <button type="button" aria-pressed={onlyFast} onClick={() => setOnlyFast((v) => !v)} data-help="Solo las tareas de 10 minutos o menos" className={`rounded-full px-3 py-1 text-xs font-semibold ring-1 ${onlyFast ? 'bg-lime-500/20 text-lime-200 ring-lime-400/40' : 'text-zinc-400 ring-white/10 hover:text-white'}`}>
+            🏃 Fast ({live.filter((t) => t.fast && t.status !== 'listo').length})
+          </button>
+        )}
         {compact && <a href="#daily" className="ml-auto inline-flex items-center gap-1 text-sm font-semibold text-zinc-300 hover:text-white">Abrir completa <ArrowUpRight className="h-4 w-4" /></a>}
-        <button type="button" onClick={() => setWriting(add())} className={`${compact ? '' : 'ml-auto'} inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-sm font-semibold text-[#fff] hover:bg-sky-500`}>
+        <button type="button" onClick={() => setWriting(add(onlyFast ? { fast: true } : undefined))} className={`${compact ? '' : 'ml-auto'} inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-sm font-semibold text-[#fff] hover:bg-sky-500`}>
           <Plus className="h-4 w-4" /> Nueva tarea
         </button>
       </div>
@@ -762,6 +771,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
           items={[
             { label: sel.includes(rowMenu.t.id) ? 'Quitar de la selección' : 'Seleccionar', icon: <CheckSquare className="h-3.5 w-3.5" />, onClick: () => toggleSel(rowMenu.t.id) },
             { label: 'Seleccionar todas', icon: <CheckSquare className="h-3.5 w-3.5" />, onClick: () => setSel(tableIds()) },
+            ...(rowMenu.t.shared ? [] : [{ label: rowMenu.t.fast ? 'Quitar marca fast' : 'Marcar como fast (≤ 10 min)', icon: <span className="text-xs">🏃</span>, onClick: () => patch(rowMenu.t.id, { fast: !rowMenu.t.fast }) }]),
             ...(sel.length ? [{ label: 'Quitar la selección', icon: <X className="h-3.5 w-3.5" />, onClick: () => setSel([]) }] : []),
             { label: 'Pintar', icon: <Palette className="h-3.5 w-3.5" />, onClick: () => setPaint({ x: rowMenu.x, y: rowMenu.y, id: rowMenu.t.id }) },
             { label: rowMenu.t.archived ? 'Desarchivar' : 'Archivar', icon: rowMenu.t.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />, onClick: () => actions.onArchive(rowMenu.t) },
