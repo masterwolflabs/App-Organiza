@@ -13,18 +13,31 @@ export type Db = {
   remove: (table: string, match: Row) => Promise<boolean>;
 };
 
+/** Se emite cuando algo no se pudo guardar (lo muestra `SaveAlert`). */
+export const SAVE_FAILED = 'organiza:save-failed';
+// Estos registros tienen su propia cola: si no hay internet quedan en el equipo y suben después (no se pierden).
+const QUEUED = new Set(['organiza_activities', 'organiza_readiness', 'organiza_workout_logs']);
+/** Revisa un guardado: true si quedó; si no, avisa. */
+const saved = (table: string, error: { message: string } | null, queued = false) => {
+  if (!error) return true;
+  console.error(`No se guardó en ${table}:`, error.message);
+  if (typeof window !== 'undefined' && !queued) window.dispatchEvent(new Event(SAVE_FAILED));
+  return false;
+};
+
 export const supabaseDb: Db = {
   select: async <T,>(table: string, match: Row = {}) => {
     const { data } = await supabase.from(table).select('*').match(match);
     return (data ?? []) as T[];
   },
   insert: async <T,>(table: string, rows: Row | Row[]) => {
-    const { data } = await supabase.from(table).insert(rows).select();
+    const { data, error } = await supabase.from(table).insert(rows).select();
+    saved(table, error, QUEUED.has(table));
     return (data ?? []) as T[];
   },
-  update: async (table, match, patch) => !(await supabase.from(table).update(patch).match(match)).error,
-  upsert: async (table, row, onConflict) => !(await supabase.from(table).upsert(row, { onConflict })).error,
-  remove: async (table, match) => !(await supabase.from(table).delete().match(match)).error,
+  update: async (table, match, patch) => saved(table, (await supabase.from(table).update(patch).match(match)).error),
+  upsert: async (table, row, onConflict) => saved(table, (await supabase.from(table).upsert(row, { onConflict })).error),
+  remove: async (table, match) => saved(table, (await supabase.from(table).delete().match(match)).error),
 };
 
 export function memoryDb(seed: Record<string, Row[]> = {}): Db {

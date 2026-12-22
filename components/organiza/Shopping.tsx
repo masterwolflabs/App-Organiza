@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ClipboardCopy, ShoppingCart, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
+import { iso } from '@/components/organiza/model';
 import { usePlan, type Meal } from '@/components/organiza/plan';
 
 /**
@@ -17,7 +18,7 @@ const weekKey = () => {
   const d = new Date();
   const monday = new Date(d);
   monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  return `organiza-compras:${monday.toISOString().slice(0, 10)}`;
+  return `organiza-compras:${iso(monday)}`;
 };
 
 type Line = { key: string; name: string; qty: string; meals: string[] };

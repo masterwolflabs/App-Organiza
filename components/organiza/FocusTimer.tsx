@@ -7,7 +7,7 @@ import { desktop } from '@/lib/desktop';
 import { SleepLog } from '@/components/organiza/SleepLog';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { YouTubeList, parseYouTube } from '@/components/organiza/YouTubeList';
-import { coverCss, honesty, refOf, stepPlan, type Item } from '@/components/organiza/model';
+import { coverCss, honesty, refOf, stepPlan, type Item, type Video } from '@/components/organiza/model';
 import { dayISO } from '@/components/organiza/useDayStart';
 import { useConfirm } from '@/components/ui/confirm';
 import type { useChecks } from '@/components/organiza/useHorario';
@@ -63,10 +63,12 @@ export const FocusTimer: React.FC<{ item: Item; checks: ReturnType<typeof useChe
   const videos = item.modules.filter((m) => m.type === 'youtube').flatMap((m) => m.videos ?? []);
   // ⏭️ «Seguir donde quedé» (Emanuel, 2026-11-16): esos videos suenan hoy lo que dura su desde–hasta, desde
   // donde quedaste la última vez (el registro más reciente de esta acción). Se arma una vez al abrir el focus.
-  const ytId = (url: string) => parseYouTube(url)?.video ?? null;
+  // Con qué se recuerda cada uno: el video de YouTube o, si es un audio tuyo sin video, ese audio.
+  // (Los podcasts de Spotify los continúa Spotify solo.)
+  const resumeKey = (v?: Video) => (v?.resume ? parseYouTube(v.url)?.video ?? v.audio ?? null : null);
   const [playlist] = useState(() =>
     videos.map((v) => {
-      const key = v.resume ? ytId(v.url) : null;
+      const key = resumeKey(v);
       if (!key) return v;
       const base = v.from ?? 0;
       const span = Math.max(30, (v.to ?? base + 600) - base);
@@ -81,7 +83,7 @@ export const FocusTimer: React.FC<{ item: Item; checks: ReturnType<typeof useChe
   const pos = React.useRef<Record<string, number>>({});
   const onProgress = (i: number, sec: number, dur: number) => {
     const v = videos[i];
-    const key = v?.resume ? ytId(v.url) : null;
+    const key = resumeKey(v);
     if (!key) return;
     // Llegó al final del video: mañana parte otra vez desde el inicio.
     pos.current[key] = dur && sec >= dur - 3 ? (v.from ?? 0) : Math.floor(sec);
