@@ -27,6 +27,8 @@ export type DailyTask = {
   /** Old plain-text note (from the Pendientes board), carried into the real note when it's created. */
   oldNote?: string;
   order: number;
+  /** 🏃 Tarea fast (Emanuel, 2026-12-01): máximo 10 minutos; se juntan y se despachan de una. */
+  fast?: boolean;
   /** Archived = out of every view ("Ver archivadas" brings them back). */
   archived?: boolean;
   /** Pintar (Emanuel, 2026-11-12): color de fondo y de borde de la fila. */
