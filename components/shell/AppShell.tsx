@@ -37,6 +37,7 @@ import { useMyRole } from '@/utils/mente';
 import { SpaceProvider, SpaceSwitch } from '@/components/organiza/space';
 import { GuidedTour, TourPrompt } from '@/components/tour/GuidedTour';
 import { Reminders } from '@/components/organiza/Reminders';
+import { SaveAlert } from '@/components/organiza/SaveAlert';
 import { BodyCheckReminder } from '@/components/organiza/BodyProfile';
 import { AutoFocus } from '@/components/organiza/AutoFocus';
 
@@ -337,6 +338,7 @@ export function AppShell({ session }: { session: Session }) {
         />
       )}
       <Reminders />
+      <SaveAlert />
       {/* «¿Eres tú?»: alguien te agregó con tu correo → aceptas una vez y quedas conectado (✓ Verificado). */}
       <PersonInvites userId={user.id} />
       <BodyCheckReminder />
