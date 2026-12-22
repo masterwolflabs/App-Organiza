@@ -44,6 +44,8 @@ export const BottomDock: React.FC<BottomDockProps> = ({ activeSection, onNavigat
     ...sections.slice(half),
     { key: 'ajustes', label: 'Ajustes', icon: Settings, run: 'settings' },
   ];
+  // Con muchas secciones los nombres se montaban en el celular.
+  const tight = items.length > 8;
   const [mouseX, setMouseX] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -72,7 +74,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({ activeSection, onNavigat
     <>
       {/* Celular: píldora flotante */}
       <nav className="fixed inset-x-3 bottom-4 z-40 md:hidden">
-        <div className="relative mx-auto flex max-w-md items-end justify-between rounded-full border border-sky-500/30 bg-[#0c0f1a]/90 px-3 pb-3 pt-3 shadow-2xl shadow-sky-500/20 backdrop-blur-xl">
+        <div className="relative mx-auto flex max-w-md items-end justify-between rounded-full border border-sky-500/30 bg-[#0c0f1a]/90 px-2 pb-3 pt-3 shadow-2xl shadow-sky-500/20 backdrop-blur-xl">
           {items.map((item) => {
             const Icon = item.icon;
             if (item.isCenter) return <div key={item.key} className="relative flex w-12 shrink-0 flex-col items-center">{center(item)}</div>;
@@ -80,10 +82,10 @@ export const BottomDock: React.FC<BottomDockProps> = ({ activeSection, onNavigat
               <button
                 key={item.key}
                 onClick={() => handleClick(item)}
-                className={`flex min-w-8 flex-auto flex-col items-center gap-1 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
+                className={`flex ${tight ? 'min-w-6' : 'min-w-8'} flex-auto flex-col items-center gap-1 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
               >
                 <Icon className="h-5 w-5" strokeWidth={1.75} />
-                <span className="text-[10px] font-medium">{item.label}</span>
+                <span className={`font-medium ${tight ? 'text-[9px] tracking-tighter' : 'text-[10px]'}`}>{item.label}</span>
               </button>
             );
           })}
