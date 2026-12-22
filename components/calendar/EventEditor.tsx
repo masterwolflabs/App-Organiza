@@ -1,5 +1,6 @@
 'use client';
 
+import { iconText } from '@/components/AppGlyph';
 import { supabase } from '@/lib/supabaseClient';
 import { useNotesBridge } from '@/components/notes/NotesBridge';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -419,7 +420,7 @@ export function EventEditor({ draft, lockApp, areas = [], dir, userId, isMw, rea
               <div>
                 <span className={label}>App</span>
                 <select value={app} onChange={(e) => setApp(e.target.value)} className={field}>
-                  {dir.apps.map((a) => <option key={a.slug} value={a.slug}>{a.icon} {a.name}</option>)}
+                  {dir.apps.map((a) => <option key={a.slug} value={a.slug}>{iconText(a.icon)} {a.name}</option>)}
                 </select>
               </div>
             )}

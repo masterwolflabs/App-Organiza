@@ -1,5 +1,6 @@
 'use client';
 
+import { AppGlyph } from "@/components/AppGlyph";
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { cloudRpc, formatBytes, mrrFrom, PLANS, usd } from "@/utils/mente";
@@ -65,7 +66,7 @@ export const MMHome: React.FC<{ app: string | null; onUsers: () => void; onPickA
           {o.por_app.map((a) => (
             <button key={a.app} onClick={() => onPickApp(a.app)} className="flex w-full items-center gap-3 border-t border-zinc-800/80 px-4 py-3 text-left first:border-t-0 hover:bg-white/[0.03]">
               <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base" style={{ background: a.color ?? "#3f3f46" }} aria-hidden="true">
-                {a.icon ?? a.nombre.charAt(0)}
+                <AppGlyph icon={a.icon} fallback={a.nombre.charAt(0)} className="h-8 w-8" />
               </span>
               <span className="min-w-0 flex-1 truncate text-sm text-zinc-100">{a.nombre}</span>
               <span className="text-xs text-zinc-400">

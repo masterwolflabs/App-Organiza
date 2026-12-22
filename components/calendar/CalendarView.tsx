@@ -1,5 +1,6 @@
 'use client';
 
+import { AppGlyph, iconText } from '@/components/AppGlyph';
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
@@ -106,7 +107,7 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
     for (const x of [...dir.users, ...dir.people, ...dir.clients]) m.set(x.id, x);
     return m;
   }, [dir]);
-  const appNames = useMemo(() => new Map(dir.apps.map((a) => [a.slug, `${a.icon ?? ''} ${a.name}`.trim()])), [dir.apps]);
+  const appNames = useMemo(() => new Map(dir.apps.map((a) => [a.slug, `${iconText(a.icon)} ${a.name}`.trim()])), [dir.apps]);
 
   const pass = (ev: CalEvent) => {
     const f = filters;
@@ -289,7 +290,7 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
               <h3 className="mb-1.5 px-2 text-[11px] font-medium uppercase tracking-wide text-white/35">Apps</h3>
               <div className="flex flex-col">
                 {dir.apps.map((a) => (
-                  <button key={a.slug} onClick={() => toggle('apps', a.slug)} className={pill(filters.apps.includes(a.slug))}>{a.icon} {a.name}</button>
+                  <button key={a.slug} onClick={() => toggle('apps', a.slug)} className={pill(filters.apps.includes(a.slug))}><AppGlyph icon={a.icon} /> {a.name}</button>
                 ))}
               </div>
             </section>

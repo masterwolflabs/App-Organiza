@@ -21,7 +21,7 @@ export type Prop = { key: string; label: string; node: React.ReactNode; text: st
 export type Item = { key: string; props: Prop[]; all: Prop[] };
 
 const isEmpty = (t: string) => ['', '—', '-'].includes(t.trim());
-const SIZE: Record<CardPrefs['size'], string> = { s: 'minmax(190px,1fr)', m: 'minmax(250px,1fr)', l: 'minmax(330px,1fr)' };
+const SIZE: Record<CardPrefs['size'], string> = { s: 'minmax(190px,1fr)', m: 'minmax(250px,1fr)', l: 'minmax(min(100%,330px),1fr)' };
 
 /** One property in a card: the value, and its name in a tooltip on hover (like Notion). */
 const PropLine: React.FC<{ p: Prop; inline: boolean }> = ({ p, inline }) => (

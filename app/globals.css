@@ -756,3 +756,11 @@ select:not([multiple]):not([size]).rounded-full { background-position: right 1re
 .wp-shine { animation: wp-shine 4.5s ease-in-out infinite; }
 @keyframes wp-shine { 0%, 55% { transform: translateX(0); } 100% { transform: translateX(450%); } }
 @media (prefers-reduced-motion: reduce) { .wp-attn, .wp-shine { animation: none; } }
+
+/* Teléfono y tablet (Vigía, 2026-12-22): los botones que en el computador aparecen al pasar el mouse
+   se ven siempre donde no hay mouse. Antes quedaban invisibles, pero igual recibían el toque. */
+@media (hover: none) {
+  :is(button, a).opacity-0[class*='group-hover'][class*=':opacity-100']:not(.pointer-events-none, .cursor-grab),
+  div.opacity-0[class*='group-hover'][class*=':opacity-100']:not(.absolute):has(> button) { opacity: 1; }
+  button.hidden[class*='group-hover'][class*=':block'] { display: block; }
+}

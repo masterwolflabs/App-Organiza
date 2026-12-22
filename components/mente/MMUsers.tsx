@@ -1,5 +1,6 @@
 'use client';
 
+import { AppGlyph } from "@/components/AppGlyph";
 import React, { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Lock, Search } from "lucide-react";
 import { AppInfo, cloudRpc, CloudRole, fmtDateTime, formatBytes, planName, ROLE_LABEL, usd } from "@/utils/mente";
@@ -43,7 +44,7 @@ function device(ua: string | null) {
 
 const AppChip: React.FC<{ info?: AppInfo; slug: string }> = ({ info, slug }) => (
   <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-zinc-300" title={info?.name ?? slug}>
-    <span aria-hidden="true">{info?.icon ?? "•"}</span>
+    <AppGlyph icon={info?.icon} fallback="•" />
     {info?.name.replace(/^Master Wolf /, "") ?? slug}
   </span>
 );
@@ -92,7 +93,7 @@ const UserDetailView: React.FC<{ user: UserRow; apps: Record<string, AppInfo>; o
                   key={a.app}
                   label={
                     <span className="flex items-center gap-2">
-                      <span aria-hidden="true">{a.icon ?? apps[a.app]?.icon ?? "•"}</span> {a.nombre ?? a.app}
+                      <AppGlyph icon={a.icon ?? apps[a.app]?.icon} fallback="•" /> {a.nombre ?? a.app}
                     </span>
                   }
                   hint={`Desde ${fmtDateTime(a.first_seen)}${a.app === "finanzas" ? "" : ` · ${a.opens} ${a.opens === 1 ? "apertura" : "aperturas"}`}`}
