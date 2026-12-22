@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlignLeft, Archive, ArchiveRestore, CheckSquare, X, Palette, ArrowUpRight, CalendarDays, CircleDot, LayoutGrid, Loader, PanelLeft, Plus, Sigma, Trash2, User, Users } from 'lucide-react';
+import { AlignLeft, Archive, ArchiveRestore, CheckSquare, X, Palette, ArrowUpRight, CalendarDays, CircleDot, LayoutGrid, Loader, Repeat as RepeatIcon, PanelLeft, Plus, Sigma, Trash2, User, Users } from 'lucide-react';
 import { TASK_TEMPLATE, dailyPageHtml } from '@/utils/dailyPages';
 import { supabase } from '@/lib/supabaseClient';
 import { DataTable, type Col, type Filter, type ViewDef } from '@/components/tables/table';
@@ -18,6 +18,7 @@ import { DocStoreProvider, useDocStore } from '@/components/daily/docStore';
 import { useTableViewsStore } from '@/components/tables/viewsStore';
 import { useNotesBridge } from '@/components/notes/NotesBridge';
 import { LABS_EMAIL, useSpace } from '@/components/organiza/space';
+import { REPEAT_INFO, isRepeat, nextDue, rollRepeat, type Repeat } from '@/utils/dailyRepeat';
 import { HOW_KEY } from '@/utils/howWeWork';
 import {
   CLIENT_APP,
@@ -55,6 +56,18 @@ const nameKey = (n: string) =>
     .split(/\s+/)
     .slice(0, 2)
     .join(' ');
+
+/** The local day (YYYY-MM-DD) of an ISO time. */
+const dayOf = (at: string) => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const roll = (t: DailyTask) => rollRepeat(t, todayISO(), dayOf);
+const REPEAT_OPTIONS = [{ value: 'no', label: 'No se repite' }, ...(Object.keys(REPEAT_INFO) as Repeat[]).map((value) => ({ value, label: REPEAT_INFO[value] }))];
+/** Repetir necesita una fecha de la cual partir: si no tiene entrega, parte hoy. */
+const repeatPatch = (t: DailyTask, v: unknown): Partial<DailyTask> => (isRepeat(v) ? { repeat: v, repeatDay: null, due: t.due ?? todayISO() } : { repeat: null, repeatDay: null });
+/** "Vuelve el 28 dic 2026" — when it opens again by itself. */
+const repeatHelp = (t: DailyTask) => (isRepeat(t.repeat) ? `${REPEAT_INFO[t.repeat]}${t.due ? ` · la próxima es el ${showDate(nextDue(t.due, t.repeat, t.repeatDay))}` : ''}. Al completarla vuelve sola cuando le toca.` : '');
 
 // The table's own id (its views / columns / relations) must NOT be the data key — they'd overwrite each other.
 const TABLE = 'daily-tabla';
@@ -168,6 +181,7 @@ const TaskProperties: React.FC<{ id: string }> = ({ id }) => {
     ['Ejecutor', User, <PeopleCell key="e" value={t.executors} entities={d.entities} photoOf={d.photoOf} onChange={(v) => d.patch(t.id, { executors: v })} onCreate={d.createPerson} accounts={d.accounts} />],
     ['Empieza', CalendarDays, <Editable key="s" label="Empieza" value={t.start} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { start: (v as string) || null })}>{showDate(t.start) || empty}</Editable>],
     ['Entrega', CalendarDays, <Editable key="d" label="Entrega" value={t.due} kind="date" noConfirm onSave={async (v) => d.patch(t.id, { due: (v as string) || null })}>{showDate(t.due) || empty}</Editable>],
+    ['Se repite', RepeatIcon, <Editable key="r" label="Se repite" value={t.repeat ?? 'no'} kind="select" required options={REPEAT_OPTIONS} noConfirm onSave={async (v) => d.patch(t.id, repeatPatch(t, v))}>{isRepeat(t.repeat) ? <span data-help={repeatHelp(t)}>🔁 {REPEAT_INFO[t.repeat]}</span> : <span className="text-zinc-900/40">No · tocar para elegir</span>}</Editable>],
     ['Estado', Loader, <Editable key="st" label="Estado" value={t.status} kind="select" required options={d.statusOptions} noConfirm onSave={async (v) => d.patch(t.id, { status: (v as DailyStatus) || t.status })}><Pill cls={STATUS_INFO[asStatus(t.status)].cls}>{STATUS_INFO[asStatus(t.status)].label}</Pill></Editable>],
     ['Prioridad', Sigma, <div key="p" className={`font-semibold ${PRIORITY_TONE[p.tone]}`}>{p.text}</div>],
     ['Etiqueta', CircleDot, <Editable key="t" label="Etiqueta" value={t.tag} kind="select" required options={d.tagOptions} noConfirm onSave={async (v) => d.patch(t.id, { tag: (v as DailyTag) || t.tag })}><Pill cls={TAG_INFO[t.tag].cls}>{TAG_INFO[t.tag].label}</Pill></Editable>],
@@ -290,17 +304,21 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   }, [views]);
 
   // Estados desconocidos → «Sin empezar» al mostrar (no se reescribe nada hasta que alguien edite la tarea).
+  const today = dayOf(new Date(now).toISOString());
   const doc: DailyDoc = useMemo(() => {
     const d = saved ?? { tasks: [] };
     const tasks = Array.isArray(d.tasks) ? d.tasks : [];
-    return tasks.every((t) => asStatus(t.status) === t.status) && tasks === d.tasks ? d : { ...d, tasks: tasks.map((t) => (asStatus(t.status) === t.status ? t : { ...t, status: asStatus(t.status) })) };
-  }, [saved]);
+    const shown = tasks.map((t) => roll(asStatus(t.status) === t.status ? t : { ...t, status: asStatus(t.status) }));
+    return tasks === d.tasks && shown.every((t, i) => t === tasks[i]) ? d : { ...d, tasks: shown };
+    // `today`: a page left open overnight reopens what repeats.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved, today]);
   const people = Array.from(new Set([...(labs ? DEFAULT_PEOPLE : [name].filter(Boolean)), ...(doc.people ?? [])]));
   const apps = Array.from(new Set([...(labs ? DEFAULT_APPS : []), ...(doc.apps ?? []), ...doc.tasks.map((t) => t.app).filter(Boolean)]));
   // Always build on the latest saved list (a page left open must not undo edits made meanwhile).
   const fresh = (): DailyDoc => {
     const d = store?.get(KEY) as DailyDoc | null;
-    return d && Array.isArray(d.tasks) ? d : doc;
+    return d && Array.isArray(d.tasks) ? { ...d, tasks: d.tasks.map(roll) } : doc;
   };
   const save = (tasks: DailyTask[], extra: Partial<DailyDoc> = {}) => store?.set(KEY, { ...fresh(), ...extra, tasks });
   // A team edit takes the 🤖 off (it only marks what Claude changed last).
@@ -318,6 +336,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     setShared(
       ((data ?? []) as R[])
         .filter((r) => r.task?.id)
+        .map((r) => ({ ...r, task: roll(r.task) }))
         .map((r) => ({
           ...r.task,
           executors: r.task.executors ?? [],
@@ -622,6 +641,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
             <b className={`line-clamp-2 font-semibold text-white ${t.status === 'listo' ? 'line-through opacity-60' : ''}`}>{t.title}</b>
           </Editable>
           {t.fast && <span className="shrink-0 text-xs" data-help="Tarea fast: máximo 10 minutos">🏃</span>}
+          {isRepeat(t.repeat) && <span className="shrink-0 text-xs" data-help={repeatHelp(t)}>🔁</span>}
           {t.from === 'Duet' && (
             <span className="mt-0.5 shrink-0 rounded-full border border-violet-400/40 px-1.5 text-[10px] font-semibold text-violet-300" data-help="Esta tarea viene de Duet">Duet</span>
           )}
@@ -776,6 +796,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
             { label: sel.includes(rowMenu.t.id) ? 'Quitar de la selección' : 'Seleccionar', icon: <CheckSquare className="h-3.5 w-3.5" />, onClick: () => toggleSel(rowMenu.t.id) },
             { label: 'Seleccionar todas', icon: <CheckSquare className="h-3.5 w-3.5" />, onClick: () => setSel(tableIds()) },
             ...(rowMenu.t.shared ? [] : [{ label: rowMenu.t.fast ? 'Quitar marca fast' : 'Marcar como fast (≤ 10 min)', icon: <span className="text-xs">🏃</span>, onClick: () => patch(rowMenu.t.id, { fast: !rowMenu.t.fast }) }]),
+            ...(rowMenu.t.shared ? [] : [{ label: rowMenu.t.repeat ? 'Dejar de repetir' : 'Repetir cada semana', icon: <RepeatIcon className="h-3.5 w-3.5" />, onClick: () => patch(rowMenu.t.id, repeatPatch(rowMenu.t, rowMenu.t.repeat ? 'no' : 'semana')) }]),
             ...(sel.length ? [{ label: 'Quitar la selección', icon: <X className="h-3.5 w-3.5" />, onClick: () => setSel([]) }] : []),
             { label: 'Pintar', icon: <Palette className="h-3.5 w-3.5" />, onClick: () => setPaint({ x: rowMenu.x, y: rowMenu.y, id: rowMenu.t.id }) },
             { label: rowMenu.t.archived ? 'Desarchivar' : 'Archivar', icon: rowMenu.t.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />, onClick: () => actions.onArchive(rowMenu.t) },

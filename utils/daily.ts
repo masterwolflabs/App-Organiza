@@ -6,6 +6,8 @@
  * The first time it takes the old Pendientes board (table_views 'pendientes') so nothing is lost.
  */
 
+import type { Repeat } from './dailyRepeat';
+
 export type DailyStatus = 'sin_empezar' | 'aprobada_claude' | 'en_curso' | 'esperando' | 'en_revision' | 'por_aprobar' | 'listo';
 export type DailyTag = 'urgente_importante' | 'importante' | 'urgente' | 'ninguna';
 export type DailyTask = {
@@ -29,6 +31,10 @@ export type DailyTask = {
   order: number;
   /** 🏃 Tarea fast (Emanuel, 2026-12-01): máximo 10 minutos; se juntan y se despachan de una. */
   fast?: boolean;
+  /** 🔁 Se repite (2026-12-22): vuelve sola a «Sin empezar» cuando le toca (utils/dailyRepeat). */
+  repeat?: Repeat | null;
+  /** Mensual: el día original, para que un 31 no se quede en 28. */
+  repeatDay?: number | null;
   /** Quién ideó la tarea cuando no fue Emanuel ni Claude (p. ej. 'Duet'). Se conserva al editar. */
   from?: string;
   /** Archived = out of every view ("Ver archivadas" brings them back). */

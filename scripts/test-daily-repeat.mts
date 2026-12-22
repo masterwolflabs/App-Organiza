@@ -1,0 +1,22 @@
+// Pruebas de las tareas que se repiten en la Daily. Correr: node --experimental-strip-types scripts/test-daily-repeat.mts
+import { currentDue, nextDue, rollRepeat } from '../utils/dailyRepeat.ts';
+const eq = (name: string, got: unknown, want: unknown) => { const ok = JSON.stringify(got) === JSON.stringify(want); console.log(ok ? '✅' : '❌', name, ok ? '' : `→ got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); if (!ok) process.exitCode = 1; };
+const day = (at: string) => at.slice(0, 10);
+const t = { status: 'listo', due: '2026-12-21', start: '2026-12-21', repeat: 'semana' as string | null };
+eq('completada: sigue lista hasta el día que toca', rollRepeat(t, '2026-12-27', day), t);
+eq('al llegar el día vuelve a sin empezar', rollRepeat(t, '2026-12-28', day), { ...t, due: '2026-12-28', start: '2026-12-28', status: 'sin_empezar' });
+eq('varias semanas sin abrir: no se acumulan', rollRepeat(t, '2027-01-13', day).due, '2027-01-11');
+eq('en curso no pierde su estado', rollRepeat({ ...t, status: 'en_curso' }, '2026-12-29', day).status, 'en_curso');
+eq('en revisión de la vez pasada se reabre', rollRepeat({ ...t, status: 'en_revision' }, '2026-12-28', day).status, 'sin_empezar');
+eq('la terminó otra cuenta en esta vuelta: queda lista', rollRepeat({ ...t, byAt: '2026-12-29T15:00:00Z' }, '2026-12-29', day), { ...t, byAt: '2026-12-29T15:00:00Z', due: '2026-12-28', start: '2026-12-28' });
+eq('sin repetición no cambia', rollRepeat({ ...t, repeat: null }, '2027-05-01', day).due, '2026-12-21');
+eq('archivada no cambia', rollRepeat({ ...t, archived: true }, '2027-05-01', day).due, '2026-12-21');
+eq('sin fecha o con fecha rota no se cae', [rollRepeat({ ...t, due: null }, '2027-05-01', day).due, rollRepeat({ ...t, due: 'x' }, '2027-05-01', day).due], [null, 'x']);
+eq('aplicarla dos veces da lo mismo', rollRepeat(rollRepeat(t, '2026-12-28', day), '2026-12-28', day), rollRepeat(t, '2026-12-28', day));
+eq('diaria', currentDue('2026-12-21', 'dia', '2027-01-02'), '2027-01-02');
+eq('cada 2 semanas', [currentDue('2026-12-21', 'quincena', '2027-01-03'), currentDue('2026-12-21', 'quincena', '2027-01-04')], ['2026-12-21', '2027-01-04']);
+eq('mensual cruza el año', [currentDue('2026-12-15', 'mes', '2027-01-14'), currentDue('2026-12-15', 'mes', '2027-01-15')], ['2026-12-15', '2027-01-15']);
+const feb = rollRepeat({ ...t, due: '2027-01-31', repeat: 'mes' }, '2027-02-28', day) as { due: string; repeatDay?: number };
+eq('mensual un 31: en febrero cae el 28', feb.due, '2027-02-28');
+eq('…y en marzo vuelve al 31', [rollRepeat({ ...t, ...feb, repeat: 'mes' }, '2027-03-30', day).due, rollRepeat({ ...t, ...feb, repeat: 'mes' }, '2027-03-31', day).due, nextDue(feb.due, 'mes', feb.repeatDay)], ['2027-02-28', '2027-03-31', '2027-03-31']);
+eq('si la persona cambia el día, manda el nuevo', nextDue('2027-03-10', 'mes', 31), '2027-04-10');

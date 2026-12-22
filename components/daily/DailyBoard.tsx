@@ -370,7 +370,7 @@ export const DailyBoard: React.FC<{
                 const on = selected.includes(t.id);
                 const content = (
                   <div className="space-y-2 px-3 py-2.5 text-left">
-                    <p className="line-clamp-3 pr-5 text-sm font-semibold leading-snug text-white">{t.fast && <span data-help="Tarea fast: máximo 10 minutos">🏃 </span>}{t.title}</p>
+                    <p className="line-clamp-3 pr-5 text-sm font-semibold leading-snug text-white">{t.fast && <span data-help="Tarea fast: máximo 10 minutos">🏃 </span>}{t.repeat && <span data-help="Se repite: al completarla vuelve sola cuando le toca">🔁 </span>}{t.title}</p>
                     <div className="flex flex-wrap gap-1">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${TAG_INFO[t.tag].cls}`}>{TAG_INFO[t.tag].label}</span>
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${STATUS_INFO[asStatus(t.status)].cls}`}>{STATUS_INFO[asStatus(t.status)].label}</span>

@@ -278,3 +278,9 @@ Evolución de la IA existente (no es otro agente). Cerebro = la nube (`App-Maste
 - `components/ui/HelpTips.tsx`: además de dejar el mouse quieto 2 s, ahora **mantener presionado 2 s** (dedo o mouse) sobre cualquier cosa con `data-help` muestra su ayuda; ese toque no activa el botón; en el celular se va sola a los 6 s. También en la Plantilla (rama del mismo nombre) para llevarlo a todas las apps con `update:template`.
 - Textos nuevos: cada sección del panel de un bloque (`PanelSection.help` → título del `Box`): ¿Lo hiciste hoy?, Cuándo, Importancia, Categoría, Aviso y sonido, Modo focus, Descripción y nota, Dentro de esta tarea; y cada opción de Importancia (No negociable / Modificable / Flexible) y de Aviso (Sin aviso / Notificación / Alarma).
 - Probado: el gesto (muestra la ayuda, no hace clic) con una página de prueba. Falta: textos del resto de pantallas, app por app, y publicarlo juntos.
+
+## 🔁 Tareas que se repiten en la Daily (Daily tareas-recurrentes-semanales, 2026-12-22)
+- Antes de esto ya se repetían los eventos del Calendario, el Horario y los hábitos; la Daily no. Lo que se repite se marca, no se anota de nuevo.
+- `DailyTask.repeat` = dia · semana · quincena · mes, a partir de `due` (`repeatDay` guarda el 31 en los meses cortos). Se elige en la página de la tarea («Se repite») o con clic derecho → «Repetir cada semana». Marca 🔁 junto al nombre y en el Tablero.
+- Una sola fila: al completarla queda en Completo y en su próxima fecha vuelve a «Sin empezar». Si se saltan semanas no se acumulan. «En revisión» de la vuelta anterior también se reabre.
+- Sin cron: se calcula al leer con `utils/dailyRepeat.ts` (copia idéntica en App-Master-Cloud para el conector; `scripts/daily.py` de Finanzas hace lo mismo). Si cambia una regla, cambia en los tres. Prueba: `node --experimental-strip-types scripts/test-daily-repeat.mts`.
