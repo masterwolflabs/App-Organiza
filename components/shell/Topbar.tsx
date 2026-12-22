@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bell, Brain, Calculator, ChevronDown, Cloud, Compass, LogOut, Menu, Settings, UserRound } from 'lucide-react';
 import { APP } from '@/app.config';
 import { Brand } from '@/components/shell/Brand';
@@ -35,6 +35,24 @@ interface TopbarProps {
  */
 export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, search, onOpenSidebar, onOpenUserCenter, onOpenCloud, onOpenMente, onLogout, unreadCount = 0, onOpenNotifications, onOpenCalculator, onOpenTour }) => {
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // La barra tiene backdrop-blur, que encierra a los `fixed`: una capa invisible
+  // no cubriría la página. Por eso se escucha el clic en todo el documento.
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => {
+      if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   const firstName = displayName.split(' ')[0];
   const item = 'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm text-zinc-200 hover:bg-zinc-800';
   const act = (fn: () => void) => () => {
@@ -78,7 +96,7 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
         )}
       </button>
 
-      <div className="relative shrink-0">
+      <div ref={menuRef} className="relative shrink-0">
         <button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-1 hover:border-zinc-700 sm:py-1.5 sm:pl-1.5 sm:pr-2.5" aria-label="Tu cuenta">
           <UserAvatar name={displayName} url={avatarUrl} />
           <div className="hidden text-left lg:block">
@@ -89,7 +107,6 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
         </button>
         {open && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
             <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-zinc-800 bg-[#18181b] p-1.5 shadow-2xl">
               <div className="flex items-center gap-3 px-3 pb-3 pt-2.5">
                 <UserAvatar name={displayName} url={avatarUrl} className="h-11 w-11 text-sm" />
