@@ -10,7 +10,8 @@ import { useDatabaseStore } from '@/utils/useDatabases';
 import { createFromTemplate } from '@/components/databases/DatabasesView';
 import { DB_TEMPLATES } from '@/utils/databases';
 import type { UserDatabase } from '@/utils/databases';
-import { iso, refOf, stepPlan, type Item, type Module } from '@/components/organiza/model';
+import { refOf, stepPlan, type Item, type Module } from '@/components/organiza/model';
+import { dayISO } from '@/components/organiza/useDayStart';
 import { Box, moveItem, useDragList } from '@/components/organiza/PanelSections';
 import { PlanLink } from '@/components/organiza/Planner';
 import { slotFor } from '@/components/organiza/plan';
@@ -77,7 +78,7 @@ export const Modules: React.FC<Props> = ({ item, modules, checks, onChange, week
 
 const Habits: React.FC<{ item: Item; m: Module; checks: Props['checks']; patch: (p: Partial<Module>) => void }> = ({ item, m, checks, patch }) => {
   const [text, setText] = useState('');
-  const today = iso(new Date());
+  const today = dayISO();
   const ref = refOf(item.title);
   const check = checks.checks.find((c) => c.ref === ref && c.day === today);
   // Paso a paso: lo que hiciste hoy. Reglas: las que respetaste hoy.

@@ -1,6 +1,7 @@
 import webpush from 'web-push';
 import { admin, isCron } from '@/lib/server/admin';
 import { expand, type CalEvent } from '@/components/calendar/model';
+import { columnOf, type LocalTime } from '@/components/organiza/nightDay';
 
 /**
  * El reloj de los avisos: lo llama un cron cada minuto. Busca tareas de
@@ -10,10 +11,11 @@ import { expand, type CalEvent } from '@/components/calendar/model';
 export const maxDuration = 60;
 const KEYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
-function localNow(zone: string, shift: number) {
-  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(new Date(Date.now() + shift * 60_000));
+function localNow(zone: string, shift: number): LocalTime {
+  const at = new Date(Date.now() + shift * 60_000);
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'long', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(at);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
-  return { weekday: KEYS.indexOf(get('weekday')), time: `${get('hour').replace('24', '00')}:${get('minute')}` };
+  return { weekday: KEYS.indexOf(get('weekday')), day: new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(at), time: `${get('hour').replace('24', '00')}:${get('minute')}` };
 }
 
 /** Recordatorios de eventos: crea la notificación una sola vez (`ref` única) y la manda a sus teléfonos. */
@@ -63,26 +65,29 @@ export async function POST(request: Request) {
   const { data: events } = await db.from('calendar_events').select('source_ref, time_zone').eq('source', 'horario').in('source_ref', (items ?? []).map((i) => i.id));
   const zoneOf = new Map((events ?? []).map((e) => [e.source_ref as string, e.time_zone as string]));
   // Lo que cambió solo ese día manda: otro horario, una hora movida o una actividad quitada.
-  const { data: plans } = await db.from('organiza_day_plans').select('owner_id, day, schedule_id, moves').gte('day', new Date(Date.now() - 864e5).toISOString().slice(0, 10));
-  const planOf = (owner: string, zone: string) => {
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone }).format(new Date());
-    return (plans ?? []).find((p) => p.owner_id === owner && p.day === day);
-  };
+  const { data: plans } = await db.from('organiza_day_plans').select('owner_id, day, schedule_id, moves').gte('day', new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10));
+  const planOf = (owner: string, day: string) => (plans ?? []).find((p) => p.owner_id === owner && p.day === day);
+  // Hasta cuándo dura la madrugada de cada persona (SQL 60). Sin la columna o sin elegir, el día parte a las 00:00.
+  const { data: starts } = await db.from('organiza_prefs').select('owner_id, night_end').in('owner_id', [...new Set(schedules.map((s) => s.owner_id))]);
+  const nightOf = new Map((starts ?? []).map((p) => [p.owner_id as string, Number(p.night_end) || 0]));
   let sent = 0;
   for (const s of schedules) {
     for (const i of (items ?? []).filter((x) => x.schedule_id === s.id && (s.days ?? [0, 1, 2, 3, 4, 5, 6]).includes(x.weekday))) {
       const kind = s.alarms === 'todas' && i.alarm === 'no' ? 'notificacion' : i.alarm;
       if (kind === 'no') continue;
       const zone = zoneOf.get(i.id) || 'America/Santiago';
+      // La hora a la que empieza lo que se avisa, y la columna del horario a la que pertenece.
       const now = localNow(zone, i.alarm_before);
-      const plan = planOf(s.owner_id, zone);
+      const column = columnOf(now, nightOf.get(s.owner_id) ?? 0);
+      if (column.weekday !== i.weekday) continue;
+      const plan = planOf(s.owner_id, column.day);
       const move = plan?.moves?.[i.id] as { time?: string; off?: boolean } | undefined;
-      if (now.weekday !== i.weekday || now.time !== (move?.time ?? i.time) || move?.off || (plan?.schedule_id && plan.schedule_id !== s.id)) continue;
+      if (now.time !== (move?.time ?? i.time) || move?.off || (plan?.schedule_id && plan.schedule_id !== s.id)) continue;
       const at = new Date(Math.floor(Date.now() / 60_000) * 60_000).toISOString();
       const { error: repeated } = await db.from('organiza_push_sent').insert({ owner_id: s.owner_id, ref: i.id, at });
       if (repeated) continue;
       const { data: subs } = await db.from('organiza_push').select('*').eq('owner_id', s.owner_id);
-      const payload = JSON.stringify({ title: `${i.icon} ${i.title}`.trim(), body: i.alarm_before ? `En ${i.alarm_before} minutos` : `Son las ${i.time}`, alarm: kind === 'alarma' });
+      const payload = JSON.stringify({ title: `${i.icon} ${i.title}`.trim(), body: i.alarm_before ? `En ${i.alarm_before} minutos` : `Son las ${now.time}`, alarm: kind === 'alarma' });
       for (const sub of subs ?? []) {
         try {
           await webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { urgency: 'high' });

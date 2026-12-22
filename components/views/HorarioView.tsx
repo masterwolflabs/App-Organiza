@@ -22,6 +22,16 @@ import { AdjustBox, adjustDayAI, type Line } from '@/components/organiza/DayAdju
 import { byTime, coverCss, daysOf, LABEL_COLORS, scheduleLabel, type Sleep, stageOf, TEMPLATES, toMinutes, WEEK, weekdayOf, xpOf, rankOf, type Item, type Label, type Schedule, emojiFor, iso, refOf, streakOf } from '@/components/organiza/model';
 import { useChecks, useHorario } from '@/components/organiza/useHorario';
 import { appNow, useAppNow } from '@/utils/appClock';
+import { clockMin, logicalDay } from '@/components/organiza/nightDay';
+import { dayNow, loadNightEnd, useDayStart } from '@/components/organiza/useDayStart';
+
+/** El día que todavía no termina, con la hora de la app (a la 01:00 del martes sigue siendo lunes). */
+const dayOfApp = () => dayNow(appNow());
+/** Minuto de ahora dentro de ese día: la 01:00 es el minuto 1500. */
+const minuteOfApp = () => {
+  const n = appNow();
+  return clockMin(n) + (logicalDay(n, loadNightEnd()) === n ? 0 : 1440);
+};
 
 type ViewId = 'tablero' | 'semana' | 'mi-semana' | 'galeria' | 'lista';
 const VIEWS: { id: ViewId; label: string; icon: typeof Rows3 }[] = [
@@ -48,9 +58,10 @@ export const HorarioView: React.FC = () => {
   const [actionsOpen, setActionsOpen] = useState(false);
   // 🌤️ Clima real: pastilla con los grados junto al nombre (abre Tiempo).
   const wx = useWeather().here;
-  const clockDay = iso(clock);
+  const { dayStart, setDayStart } = useDayStart();
+  const clockDay = iso(dayNow(clock));
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const weekStart = useMemo(() => addDays(startOfWeek(appNow()), weekShift * 7), [weekShift, clockDay]);
+  const weekStart = useMemo(() => addDays(startOfWeek(dayOfApp()), weekShift * 7), [weekShift, clockDay]);
   const weekEnd = useMemo(() => addDays(weekStart, 7), [weekStart]);
   const cal = useCalendar(weekStart, weekEnd);
   const occ = useMemo(() => expand(cal.events.filter((e) => e.source !== 'horario'), weekStart, weekEnd), [cal.events, weekStart, weekEnd]);
@@ -61,7 +72,7 @@ export const HorarioView: React.FC = () => {
   const streakFor = (i: Item, date?: Date): Streak => {
     const ref = refOf(i.title);
     const days = [...new Set(h.activeItems.filter((x) => x.schedule_id === i.schedule_id && refOf(x.title) === ref).map((x) => x.weekday))];
-    const now = appNow();
+    const now = dayOfApp();
     const t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const d0 = date ? new Date(date.getFullYear(), date.getMonth(), date.getDate()) : t0;
     if (+d0 < +t0) {
@@ -80,36 +91,20 @@ export const HorarioView: React.FC = () => {
       const sameDayItems = h.activeItems.filter((x) => x.schedule_id === i.schedule_id && x.weekday === weekdayOf(now));
       const s0 = dayStart.startsWith('a:') ? (() => { const a = sameDayItems.find((x) => refOf(x.title) === dayStart.slice(2)); return a ? toMinutes(a.time) : 0; })() : toMinutes(dayStart.slice(2) || '00:00');
       if (s0 > 0 && m < s0) return false; // la madrugada del final es la de esta noche
-      return partRange(partOf(m, parts), parts)[1] <= now.getHours() * 60 + now.getMinutes();
+      return partRange(partOf(m, parts), parts)[1] <= minuteOfApp();
     })();
-    const base = missedToday ? 0 : streakOf(ref, days, c.checks);
+    const base = missedToday ? 0 : streakOf(ref, days, c.checks, now);
     if (+d0 === +t0) return { n: base, ghost: false, missed: missedToday };
     let n = base + (!missedToday && todayItem && !kToday ? 1 : 0);
     for (let x = addDays(t0, 1); +x <= +d0; x = addDays(x, 1)) if (days.includes(weekdayOf(x))) n++;
     return { n, ghost: true };
   };
   const todayStatus = (i: Item): Status => {
-    const now = appNow();
+    const now = dayOfApp();
     if (i.weekday !== weekdayOf(now)) return null;
     const k = c.checks.find((x) => x.ref === refOf(i.title) && x.day === iso(now));
     // Marcar pasos sin cerrar la acción no es «No lo hice»: es que vas en eso.
     return k?.done ? 'hecho' : k && (k.value.started || k.value.habits?.length || k.value.rules?.length) ? 'curso' : k ? 'no' : 'pendiente';
-  };
-  // Desde dónde parte el día en el Tablero: 'h:HH:MM' (una hora) o 'a:<acción>' (ej. Levantarse). En este dispositivo.
-  const [dayStart, setDayStartState] = useState<string>(() => {
-    try {
-      return localStorage.getItem('organiza-day-start') || 'h:00:00';
-    } catch {
-      return 'h:00:00';
-    }
-  });
-  const setDayStart = (v: string) => {
-    setDayStartState(v);
-    try {
-      localStorage.setItem('organiza-day-start', v);
-    } catch {
-      /* modo privado */
-    }
   };
   const [parts, setPartsState] = useState<Parts>(() => {
     try {
@@ -915,9 +910,8 @@ const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; s
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const today = weekdayOf(appNow());
-  const now = appNow();
-  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const today = weekdayOf(dayOfApp());
+  const nowMin = minuteOfApp();
   // «Comenzar desde» una hora distinta de las 00:00 (o desde una acción): la madrugada va al final.
   const madrugadaLast = dayStart.startsWith('a:') || toMinutes(dayStart.slice(2) || '00:00') > 0;
   const order: PartKey[] = madrugadaLast ? ['manana', 'tarde', 'noche', 'madrugada'] : ['madrugada', 'manana', 'tarde', 'noche'];
@@ -977,7 +971,7 @@ const Board: React.FC<ViewProps & { streak?: (i: Item, date?: Date) => Streak; s
           {days.map(({ name, d, date, dayOcc, dayItems, plan, hasClash }) => (
             <section key={name} {...drop(d)} className="relative overflow-hidden rounded-2xl bg-white/[0.035] p-2 ring-1 ring-white/5">
               {date && <span aria-hidden className="pointer-events-none absolute -right-1 -top-4 select-none font-display text-[104px] font-black leading-none tracking-tighter text-white/[0.07]">{date.getDate()}</span>}
-              <h2 className="relative px-2 py-1.5"><span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${(date ? sameDay(date, appNow()) : d === today) ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-zinc-300'}`}>{name}{date && <span className="ml-1 font-normal opacity-70">{date.getDate()} {MONTHS_SHORT[date.getMonth()]}</span>}</span></h2>
+              <h2 className="relative px-2 py-1.5"><span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${(date ? sameDay(date, dayOfApp()) : d === today) ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-zinc-300'}`}>{name}{date && <span className="ml-1 font-normal opacity-70">{date.getDate()} {MONTHS_SHORT[date.getMonth()]}</span>}</span></h2>
               <div className="relative space-y-2 empty:hidden">
                 {dayOcc.filter((o) => o.ev.all_day).map(evChip)}
                 {hasClash && date && onApply && review?.d !== d && (
@@ -1318,7 +1312,7 @@ const startOfDay = (dayStart: string, dayItems: Item[]) => {
   return a ? toMinutes(a.time) : 0;
 };
 const dayDiff = (date: Date) => {
-  const n = appNow();
+  const n = dayOfApp();
   return Math.sign(new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime() - new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime());
 };
 /** Clase de «Enfocar hoy»: lo que pasó en gris, hoy a todo color (lo terminado en gris), lo que viene a media luz. */
@@ -1327,8 +1321,7 @@ const toneOf = (ctx: DayCtx, date: Date, s0: number, start: number, end: number)
   const w = dayDiff(date);
   if (w < 0) return 'tone-past';
   if (w > 0) return 'tone-next';
-  const now = appNow();
-  return !(s0 > 0 && start < s0) && end <= now.getHours() * 60 + now.getMinutes() ? 'tone-past' : '';
+  return !(s0 > 0 && start < s0) && end <= minuteOfApp() ? 'tone-past' : '';
 };
 /** Los días de la semana con sus acciones en el orden de «Comenzar desde». */
 const daysOfWeek = (items: Item[], ctx: DayCtx) =>
@@ -1341,7 +1334,7 @@ const daysOfWeek = (items: Item[], ctx: DayCtx) =>
   });
 const PartTag: React.FC<{ k: PartKey }> = ({ k }) => <span className={`text-xs font-semibold ${PART_INFO[k].cls}`}>{PART_INFO[k].emoji} {PART_INFO[k].name}</span>;
 const DayTitle: React.FC<{ name: string; date: Date }> = ({ name, date }) => (
-  <span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${sameDay(date, appNow()) ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-zinc-300'}`}>{name}<span className="ml-1 font-normal opacity-70">{date.getDate()} {MONTHS_SHORT[date.getMonth()]}</span></span>
+  <span className={`rounded-md px-2 py-0.5 text-sm font-semibold ${sameDay(date, dayOfApp()) ? 'bg-sky-500/20 text-sky-200' : 'bg-white/[0.06] text-zinc-300'}`}>{name}<span className="ml-1 font-normal opacity-70">{date.getDate()} {MONTHS_SHORT[date.getMonth()]}</span></span>
 );
 
 const WeekGrid: React.FC<ViewProps & { ctx: DayCtx; onMove: (id: string, time: string) => void; schedules?: Schedule[] }> = ({ items, labels, ctx, onOpen, onMove, schedules }) => {

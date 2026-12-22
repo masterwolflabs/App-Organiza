@@ -4,7 +4,9 @@ import { iconText } from '@/components/organiza/IconPicker';
 import React, { useEffect, useRef, useState } from 'react';
 import { BellRing, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
-import { toMinutes, weekdayOf, type Item, type Schedule } from '@/components/organiza/model';
+import { type Item, type Schedule } from '@/components/organiza/model';
+import { clockMin, dueAt, nightEndOf, weeklyAt } from '@/components/organiza/nightDay';
+import { loadNightEnd, pullDayStart, saveNightEnd, useDayStart } from '@/components/organiza/useDayStart';
 import { useHorario } from '@/components/organiza/useHorario';
 import { getSound, playLoop, playOnce } from '@/components/organiza/sounds';
 import { countUse, loadSoundLibrary } from '@/components/organiza/soundLibrary';
@@ -21,7 +23,7 @@ type NativeNotifications = {
 };
 
 /** En la app del iPhone los avisos quedan programados en el teléfono: suenan sin internet y con la app cerrada. iOS guarda hasta 64. */
-async function scheduleNative(items: Item[], alarms: Schedule['alarms']) {
+async function scheduleNative(items: Item[], alarms: Schedule['alarms'], nightEnd: number) {
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { LocalNotifications?: NativeNotifications } } }).Capacitor;
   const ln = cap?.Plugins?.LocalNotifications;
   if (!cap?.isNativePlatform?.() || !ln) return;
@@ -31,16 +33,36 @@ async function scheduleNative(items: Item[], alarms: Schedule['alarms']) {
   const list = items.filter((i) => alarms === 'todas' || (alarms === 'elegidas' && i.alarm !== 'no')).slice(0, 64);
   await ln.schedule({
     notifications: list.map((i, n) => {
-      const at = (toMinutes(i.time) - i.alarm_before + 1440) % 1440;
-      const dayShift = toMinutes(i.time) - i.alarm_before < 0 ? 6 : 0;
-      return { id: n + 1, title: `${iconText(i.icon)} ${i.title}`.trim(), body: i.alarm_before ? `En ${i.alarm_before} minutos` : `Son las ${i.time}`, schedule: { on: { weekday: ((i.weekday + dayShift + 1) % 7) + 1, hour: Math.floor(at / 60), minute: at % 60 } }, sound: 'default' };
+      const at = weeklyAt(i, nightEnd);
+      return { id: n + 1, title: `${iconText(i.icon)} ${i.title}`.trim(), body: i.alarm_before ? `En ${i.alarm_before} minutos` : `Son las ${i.time}`, schedule: { on: { weekday: ((at.weekday + 1) % 7) + 1, hour: Math.floor(at.minute / 60), minute: at.minute % 60 } }, sound: 'default' };
     }),
   });
 }
 
 /** Con la app abierta, avisa a la hora: solo tareas del horario publicado. El resto lo cubre el aviso al teléfono. */
 export const Reminders: React.FC = () => {
-  const { published, publishedItems, itemsOn } = useHorario();
+  const { ready, published, publishedItems, activeItems, itemsOn } = useHorario();
+  // «Comenzar desde» dice hasta cuándo dura la madrugada: se junta con la cuenta y se recalcula si cambia el horario.
+  const { dayStart, save, db, userId: me } = useDayStart();
+  const [pulled, setPulled] = useState(false);
+  const onServer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!me) return;
+    let alive = true;
+    pullDayStart({ db, userId: me, save }).then((n) => { onServer.current = n ?? 0; }).catch(() => {}).finally(() => alive && setPulled(true));
+    return () => {
+      alive = false;
+    };
+  }, [db, me, save]);
+  // Si este horario no tiene esa acción (ej. el de Empresa no tiene Levantarse), vale la madrugada ya guardada.
+  const nightEnd = nightEndOf(dayStart, publishedItems.length ? publishedItems : activeItems) ?? loadNightEnd();
+  useEffect(() => {
+    if (!ready || !pulled) return;
+    if (loadNightEnd() !== nightEnd) saveNightEnd(nightEnd);
+    if (onServer.current === nightEnd) return;
+    onServer.current = nightEnd;
+    void save({ night_end: nightEnd });
+  }, [ready, pulled, nightEnd, save]);
   const [ringing, setRinging] = useState<Item | null>(null);
   const seen = useRef(new Set<string>());
   const { notices, prefs, reload } = useAvisos();
@@ -73,18 +95,19 @@ export const Reminders: React.FC = () => {
   }, [userId]);
 
   useEffect(() => {
-    if (published) scheduleNative(publishedItems, 'elegidas').catch(() => {});
-  }, [published, publishedItems]);
+    if (published) scheduleNative(publishedItems, 'elegidas', nightEnd).catch(() => {});
+  }, [published, publishedItems, nightEnd]);
 
   useEffect(() => {
     if (!published) return;
     const tick = () => {
       const now = new Date();
-      const min = now.getHours() * 60 + now.getMinutes();
+      const min = clockMin(now);
       // Hoy manda el plan del día: lo movido suena a su nueva hora y lo cancelado no suena.
-      for (const i of itemsOn(now)) {
+      // La madrugada suena con la columna del día que todavía no termina.
+      for (const { item: i } of dueAt(now, nightEnd, itemsOn)) {
         const kind = i.alarm;
-        if (kind === 'no' || i.weekday !== weekdayOf(now) || toMinutes(i.time) - i.alarm_before !== min) continue;
+        if (kind === 'no') continue;
         const key = `${i.id}:${now.toDateString()}:${min}`;
         if (seen.current.has(key)) continue;
         seen.current.add(key);
@@ -100,7 +123,7 @@ export const Reminders: React.FC = () => {
     tick();
     const t = setInterval(tick, 20_000);
     return () => clearInterval(t);
-  }, [published, publishedItems, itemsOn]);
+  }, [published, publishedItems, itemsOn, nightEnd]);
 
   // La alarma suena en bucle hasta que la cierras (máximo 1 minuto).
   useEffect(() => {

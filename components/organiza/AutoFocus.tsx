@@ -2,7 +2,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { FOCUS_SWITCH, FocusTimer, openFocus, openFocusAt } from '@/components/organiza/FocusTimer';
-import { iso, refOf, toMinutes, weekdayOf, type Item } from '@/components/organiza/model';
+import { refOf, toMinutes, weekdayOf, type Item } from '@/components/organiza/model';
+import { occurrencesOn } from '@/components/organiza/nightDay';
+import { loadNightEnd } from '@/components/organiza/useDayStart';
 import { useChecks, useHorario } from '@/components/organiza/useHorario';
 import { notify } from '@/components/organiza/notify';
 
@@ -46,20 +48,22 @@ export const AutoFocus: React.FC = () => {
     const tick = () => {
       const now = new Date();
       const min = now.getHours() * 60 + now.getMinutes();
-      const today = published ? itemsOn(now) : activeItems.filter((i) => i.weekday === weekdayOf(now));
-      const doneToday = (i: Item) => c.checks.some((k) => k.ref === refOf(i.title) && k.day === iso(now) && k.done);
-      const opensAlone = (i: Item) => !!(i.focus && i.auto_focus) && !doneToday(i);
+      // De madrugada manda la columna del día que todavía no termina (y ahí se marca lo hecho).
+      const today = occurrencesOn(now, loadNightEnd(), (d) => (published ? itemsOn(d) : activeItems.filter((i) => i.weekday === weekdayOf(d))));
+      const doneThatDay = (i: Item, day: string) => c.checks.some((k) => k.ref === refOf(i.title) && k.day === day && k.done);
+      const opensAlone = ({ item: i, day }: { item: Item; day: string }) => !!(i.focus && i.auto_focus) && !doneThatDay(i, day);
       // Ponerse al día (2026-11-11): si la pestaña o el equipo despiertan tarde (09:07 para una de las 09:00),
       // vale mientras la acción siga en su horario. Manda la que empezó más tarde (la que toca ahora).
       const now_ = today
-        .filter((i) => {
+        .filter(({ item: i }) => {
           const start = toMinutes(i.time);
           return min >= start && min < start + Math.max(3, i.minutes || 0);
         })
-        .sort((a, b) => toMinutes(b.time) - toMinutes(a.time) || Number(opensAlone(b)) - Number(opensAlone(a)));
-      const i = now_[0];
-      if (!i) return;
-      const key = `${refOf(i.title)}:${iso(now)}`;
+        .sort((a, b) => toMinutes(b.item.time) - toMinutes(a.item.time) || Number(opensAlone(b)) - Number(opensAlone(a)));
+      const hit = now_[0];
+      if (!hit) return;
+      const i = hit.item;
+      const key = `${refOf(i.title)}:${hit.day}`;
       // Ya lo cerraste o terminaste hoy: no insiste.
       if (lsGet(CLOSED(key))) return;
       // Esta pestaña ya lo muestra; u otra pestaña lo tiene abierto (latido de menos de 40 s).
@@ -67,7 +71,7 @@ export const AutoFocus: React.FC = () => {
       if (Date.now() - Number(lsGet(BEAT(key)) || 0) < 40_000) return;
       const cur = openFocus;
       if (cur?.id === i.id) return;
-      const opens = opensAlone(i);
+      const opens = opensAlone(hit);
       // El horario manda (Emanuel, 2026-11-10): si hay un focus abierto de otra acción (ej. Dormir con tiempo
       // de sobra) y llegó la hora de esta (Levantarse), el focus cambia aunque el tiempo no llegó a cero.
       // Cambia si esta se abre sola, o si la abierta era de las que se abren solas (la sigue el horario).

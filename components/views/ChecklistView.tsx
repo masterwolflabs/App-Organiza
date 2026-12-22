@@ -3,7 +3,9 @@
 import { ItemIcon } from '@/components/organiza/IconPicker';
 import React, { useMemo, useState } from 'react';
 import { Check, Moon, X } from 'lucide-react';
-import { iso, refOf, RANKS, rankOf, XP, xpOf, type Item } from '@/components/organiza/model';
+import { iso, refOf, RANKS, rankOf, toMinutes, XP, xpOf, type Item } from '@/components/organiza/model';
+import { dayMin } from '@/components/organiza/nightDay';
+import { dayNow, loadNightEnd } from '@/components/organiza/useDayStart';
 import { useChecks, useHorario } from '@/components/organiza/useHorario';
 
 const longDay = (d: Date) => d.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -15,13 +17,14 @@ export const Checklist: React.FC<{ embedded?: boolean }> = ({ embedded }) => {
   const [back, setBack] = useState(0);
   const [note, setNote] = useState('');
   const date = useMemo(() => {
-    const n = new Date();
+    const n = dayNow();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate() - back);
   }, [back]);
   const day = iso(date);
   const checkOf = (i: Item) => c.checks.find((x) => x.ref === refOf(i.title) && x.day === day);
   // Lo cancelado o reprogramado sin hacer no se cobra como incumplido.
-  const list = h.itemsOn(date).filter((i) => checkOf(i)?.value?.state !== 'cancelada');
+  const night = loadNightEnd();
+  const list = h.itemsOn(date).filter((i) => checkOf(i)?.value?.state !== 'cancelada').sort((a, b) => dayMin(toMinutes(a.time), night) - dayMin(toMinutes(b.time), night));
   const stateOf = (i: Item) => (checkOf(i)?.value?.state === 'reprogramada' && !checkOf(i)?.done ? undefined : checkOf(i)?.done);
   const answered = list.filter((i) => stateOf(i) !== undefined).length;
   const done = list.filter((i) => stateOf(i) === true).length;

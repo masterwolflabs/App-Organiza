@@ -15,6 +15,7 @@ import { Modules } from '@/components/organiza/Modules';
 import { useNotesBridge } from '@/components/notes/NotesBridge';
 import { freeTime, overlaps, toTime } from '@/components/organiza/dayPlan';
 import { coverCss, emojiFor, honesty, iso, MODULE_CHOICES, rankOf, refOf, scheduleLabel, streakOf, toMinutes, WEEK, weekdayOf, xpOf, type AlarmKind, type Flex, type Item, type Module } from '@/components/organiza/model';
+import { dayISO, dayNow } from '@/components/organiza/useDayStart';
 import { AlarmPicker, Categories, DurationWheel, Importance, LEVELS, SoundList, TimeWheel } from '@/components/organiza/PanelControls';
 import type { useChecks, useHorario } from '@/components/organiza/useHorario';
 
@@ -83,11 +84,11 @@ export const ItemPanel: React.FC<{ item: Item; h: ReturnType<typeof useHorario>;
     await Promise.all([h.patchItem(item.id, p), ...others.map((i) => h.patchItem(i.id, p))]);
   };
   const setModules = (modules: Module[]) => set({ modules });
-  const today = iso(new Date());
+  const today = dayISO();
   const ref = refOf(item.title);
   const weekdays = useMemo(() => [...new Set(h.activeItems.filter((i) => refOf(i.title) === ref).map((i) => i.weekday))], [h.activeItems, ref]);
   const mine = c.checks.filter((x) => x.ref === ref);
-  const streak = streakOf(ref, weekdays, c.checks);
+  const streak = streakOf(ref, weekdays, c.checks, dayNow());
   const todayCheck = mine.find((x) => x.day === today);
   // Empezado (focus abierto o pasos marcados) pero sin cerrar: «En eso hoy».
   const inProgress = !!todayCheck && !todayCheck.done && !!(todayCheck.value.started || todayCheck.value.habits?.length || todayCheck.value.rules?.length);
@@ -98,7 +99,7 @@ export const ItemPanel: React.FC<{ item: Item; h: ReturnType<typeof useHorario>;
   const rate = scheduled ? Math.round((done / scheduled) * 100) : 0;
   const rank = rankOf(xpOf(c.checks, c.days));
   const last = Array.from({ length: 28 }, (_, i) => {
-    const n = new Date();
+    const n = dayNow();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 27 + i);
   });
 
