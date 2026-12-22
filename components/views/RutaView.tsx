@@ -5,6 +5,7 @@ import Image from 'next/image';
 import { Flame, Lock, Moon, Target } from 'lucide-react';
 import { dayStats } from '@/components/organiza/dayPlan';
 import { iso, RANKS, rankOf, refOf, streakOf, XP, xpOf } from '@/components/organiza/model';
+import { dayNow } from '@/components/organiza/useDayStart';
 import { useChecks, useHorario } from '@/components/organiza/useHorario';
 
 /** La Ruta: cumplir lo que uno mismo se propuso sube el rango y gana beneficios. */
@@ -19,8 +20,8 @@ export const RutaView: React.FC = () => {
 
   const stats = useMemo(() => {
     const titles = [...new Set(h.publishedItems.map((i) => i.title))];
-    const streaks = titles.map((t) => ({ title: t, n: streakOf(refOf(t), [...new Set(h.publishedItems.filter((i) => i.title === t).map((i) => i.weekday))], c.checks) })).sort((a, b) => b.n - a.n);
-    const now = new Date();
+    const streaks = titles.map((t) => ({ title: t, n: streakOf(refOf(t), [...new Set(h.publishedItems.filter((i) => i.title === t).map((i) => i.weekday))], c.checks, dayNow()) })).sort((a, b) => b.n - a.n);
+    const now = dayNow();
     const week = Array.from({ length: 7 }, (_, i) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - i));
     const statsOf = (d: Date) => dayStats(h.itemsOn(d), (i) => c.checks.find((k) => k.ref === refOf(i.title) && k.day === iso(d)));
     const days = week.map(statsOf);

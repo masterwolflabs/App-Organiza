@@ -6,6 +6,8 @@ import { Clock, Shuffle, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { dayStats, freeGaps, reorganize, scheduleFor, STATES, stateOf, toTime, type ActivityState, type Proposal } from '@/components/organiza/dayPlan';
 import { iso, refOf, scheduleLabel, toMinutes, type Item } from '@/components/organiza/model';
+import { dayMin, logicalDay } from '@/components/organiza/nightDay';
+import { loadNightEnd } from '@/components/organiza/useDayStart';
 import { useChecks, useHorario } from '@/components/organiza/useHorario';
 
 const STATE_TONE: Record<ActivityState, string> = { pendiente: 'text-zinc-300', completada: 'text-emerald-300', reprogramada: 'text-amber-300', cancelada: 'text-zinc-500 line-through' };
@@ -22,15 +24,20 @@ export const DayPanel: React.FC = () => {
     const t = setInterval(() => setNow(new Date()), 30_000);
     return () => clearInterval(t);
   }, []);
-  const day = iso(now);
-  const plan = h.planOf(now);
-  const schedule = scheduleFor(now, h.schedules, plan);
-  const list = h.itemsOn(now);
+  // Pasada la medianoche sigue siendo el día que no ha terminado; su madrugada va al final de la lista.
+  const night = loadNightEnd();
+  const today = logicalDay(now, night);
+  const late = today !== now;
+  const at = (i: Item) => dayMin(toMinutes(i.time), night);
+  const day = iso(today);
+  const plan = h.planOf(today);
+  const schedule = scheduleFor(today, h.schedules, plan);
+  const list = [...h.itemsOn(today)].sort((a, b) => at(a) - at(b));
   const checkOf = (i: Item) => c.checks.find((x) => x.ref === refOf(i.title) && x.day === day);
   const stats = dayStats(list, checkOf);
-  const nowMin = nowMinutes(now);
-  const next = list.find((i) => toMinutes(i.time) > nowMin && stateOf(checkOf(i)) === 'pendiente');
-  const gapAt = new Map(freeGaps(list).map((g) => [g.to, g]));
+  const nowMin = nowMinutes(now) + (late ? 1440 : 0);
+  const next = list.find((i) => at(i) > nowMin && stateOf(checkOf(i)) === 'pendiente');
+  const gapAt = new Map(freeGaps(list.filter((i) => at(i) < 1440)).map((g) => [g.to, g]));
   const moveTo = (i: Item, time: string) => h.setPlan(day, i.id.startsWith('x:') ? { extras: (plan?.extras ?? []).map((x) => (x.id === i.id ? { ...x, time } : x)) } : { moves: { ...plan?.moves, [i.id]: { ...plan?.moves?.[i.id], time } } });
   const setState = (i: Item, s: ActivityState) => {
     const value = { ...checkOf(i)?.value };
@@ -51,7 +58,7 @@ export const DayPanel: React.FC = () => {
         </select>
         <button type="button" disabled={!list.length} onClick={() => setFixing(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-semibold text-[#fff] hover:bg-sky-500 disabled:opacity-40"><Shuffle className="h-4 w-4" /> Reorganizar mi día</button>
       </div>
-      {next && <p className="mt-3 flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2 text-sm text-sky-100 ring-1 ring-sky-400/20"><Clock className="h-4 w-4 shrink-0" /> Próxima actividad: <b className="font-semibold">{next.title}</b>. Comienza en {inWords(toMinutes(next.time) - nowMin)}.</p>}
+      {next && <p className="mt-3 flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2 text-sm text-sky-100 ring-1 ring-sky-400/20"><Clock className="h-4 w-4 shrink-0" /> Próxima actividad: <b className="font-semibold">{next.title}</b>. Comienza en {inWords(at(next) - nowMin)}.</p>}
       {!list.length ? (
         <p className="mt-3 text-sm text-zinc-400">{schedule ? 'Este horario no tiene actividades hoy.' : 'Hoy no tienes un horario asignado.'}</p>
       ) : (
@@ -93,7 +100,7 @@ export const DayPanel: React.FC = () => {
 /** Propone, y solo cambia hoy si lo aceptas. */
 const Reorganize: React.FC<{ list: Item[]; nowMin: number; onClose: () => void; onAccept: (title: string, time: string, minutes: number, p: Proposal) => Promise<void> }> = ({ list, nowMin, onClose, onAccept }) => {
   const [title, setTitle] = useState('');
-  const [time, setTime] = useState(() => toTime(Math.min(1380, Math.ceil(nowMin / 15) * 15)));
+  const [time, setTime] = useState(() => toTime(nowMin >= 1440 ? Math.ceil(nowMin / 15) * 15 - 1440 : Math.min(1380, Math.ceil(nowMin / 15) * 15)));
   const [minutes, setMinutes] = useState(60);
   const [busy, setBusy] = useState(false);
   const p = reorganize(list, { time, minutes }, nowMin);

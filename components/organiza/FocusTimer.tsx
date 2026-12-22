@@ -7,7 +7,8 @@ import { desktop } from '@/lib/desktop';
 import { SleepLog } from '@/components/organiza/SleepLog';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { YouTubeList, parseYouTube } from '@/components/organiza/YouTubeList';
-import { coverCss, honesty, iso, refOf, stepPlan, type Item } from '@/components/organiza/model';
+import { coverCss, honesty, refOf, stepPlan, type Item } from '@/components/organiza/model';
+import { dayISO } from '@/components/organiza/useDayStart';
 import { useConfirm } from '@/components/ui/confirm';
 import type { useChecks } from '@/components/organiza/useHorario';
 
@@ -50,7 +51,7 @@ export const FocusTimer: React.FC<{ item: Item; checks: ReturnType<typeof useChe
     return () => clearInterval(t);
   }, [running]);
 
-  const today = iso(new Date());
+  const today = dayISO();
   const check = checks.checks.find((c) => c.ref === refOf(item.title) && c.day === today);
   const stepsModule = item.modules.find((m) => m.type === 'habitos');
   const steps = stepsModule?.habits ?? [];
