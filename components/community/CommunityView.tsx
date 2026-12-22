@@ -15,8 +15,8 @@ interface CommunityViewProps {
   accounts: AccountProfile[];
   selectedId: string | null;
   onSelectId: (id: string | null) => void;
-  onSend: (conversationId: string, text: string) => void;
-  onSendAudio: (conversationId: string, blob: Blob, durationSec: number) => void;
+  onSend: (conversationId: string, text: string) => void | Promise<boolean | void>;
+  onSendAudio: (conversationId: string, blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow: (conversationId: string) => void;
   onEditMessage: (conversationId: string, messageId: string, text: string) => void;

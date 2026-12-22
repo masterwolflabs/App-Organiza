@@ -218,13 +218,13 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
   }, [session, scope.filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sendMessage = async (otherUserId: string, text: string) => {
-    if (!session) return;
+    if (!session) return false;
     const { data, error } = await supabase
       .from('direct_messages')
       .insert({ senderId: session.userId, recipientId: otherUserId, text, app: appFor(otherUserId) })
       .select()
       .single();
-    if (error || !data) return;
+    if (error || !data) return false;
     setMessagesByUser((prev) => {
       const list = prev[otherUserId] ?? [];
       return {
@@ -232,6 +232,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
         [otherUserId]: [...list, { id: data.id, app: appOf(data.app), senderId: 'me', senderName: 'Tú', text, createdAt: data.created_at, status: 'sent' }],
       };
     });
+    return true;
   };
 
   // Uploads under this account's own uid folder (matches the bucket's
@@ -240,11 +241,11 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
   // against this exact row (see supabase/schema.sql's 2026-09-28 part 3
   // block), even though the file lives under the sender's folder, not theirs.
   const sendAudioMessage = async (otherUserId: string, blob: Blob, durationSec: number) => {
-    if (!session) return;
+    if (!session) return false;
     const ext = blob.type.includes('ogg') ? 'ogg' : 'webm';
     const path = `${session.userId}/${crypto.randomUUID()}.${ext}`;
     const { error: uploadError } = await supabase.storage.from(AUDIO_BUCKET).upload(path, blob, { contentType: blob.type });
-    if (uploadError) return;
+    if (uploadError) return false;
 
     const { data, error } = await supabase
       .from('direct_messages')
@@ -253,7 +254,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
       .single();
     if (error || !data) {
       await supabase.storage.from(AUDIO_BUCKET).remove([path]).catch(() => {});
-      return;
+      return false;
     }
     setMessagesByUser((prev) => {
       const list = prev[otherUserId] ?? [];
@@ -265,6 +266,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
         ],
       };
     });
+    return true;
   };
 
   // Shares one of your notes in the DM as a card. Access for the other person

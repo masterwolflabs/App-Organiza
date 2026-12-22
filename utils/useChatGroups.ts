@@ -220,7 +220,12 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
       .single();
     if (error || !data) return null;
     if (memberIds.length) {
-      await supabase.from('chat_group_members').insert(memberIds.map((user_id) => ({ group_id: data.id, user_id, role: 'member' })));
+      const { error: membersError } = await supabase.from('chat_group_members').insert(memberIds.map((user_id) => ({ group_id: data.id, user_id, role: 'member' })));
+      // Un grupo sin su gente no sirve: se deshace y se avisa, en vez de quedar vacío sin decir nada.
+      if (membersError) {
+        await supabase.from('chat_groups').delete().eq('id', data.id);
+        return null;
+      }
     }
     await load();
     return `${GROUP_PREFIX}${data.id}`;
@@ -288,17 +293,18 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
   };
 
   const send = async (conversationId: string, text: string) => {
-    if (!me) return;
+    if (!me) return false;
     const { data } = await supabase.from('chat_group_messages').insert({ group_id: idOf(conversationId), sender_id: me, text }).select().single();
     if (data) setMessages((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data as MessageRow]));
+    return !!data;
   };
 
   const sendAudio = async (conversationId: string, blob: Blob, durationSec: number) => {
-    if (!me) return;
+    if (!me) return false;
     const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'm4a' : 'webm';
     const path = `${me}/groups/${crypto.randomUUID()}.${ext}`;
     const { error: up } = await supabase.storage.from(AUDIO_BUCKET).upload(path, blob, { contentType: blob.type });
-    if (up) return;
+    if (up) return false;
     const { data, error } = await supabase
       .from('chat_group_messages')
       .insert({ group_id: idOf(conversationId), sender_id: me, text: '', audio_path: path, audio_duration: Math.round(durationSec) })
@@ -306,9 +312,10 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
       .single();
     if (error || !data) {
       await supabase.storage.from(AUDIO_BUCKET).remove([path]).catch(() => {});
-      return;
+      return false;
     }
     setMessages((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data as MessageRow]));
+    return true;
   };
 
   /** I'm looking at this group → my read time moves forward (others' ✓✓ turn blue). */

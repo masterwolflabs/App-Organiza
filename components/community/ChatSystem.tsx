@@ -85,13 +85,15 @@ function useChatState(session: ActiveSession, scope: ChatScope) {
   );
 
   const actions = {
-    send: (id: string, text: string) => {
-      if (id.startsWith(REAL_DM_PREFIX)) dm.sendMessage(id.slice(REAL_DM_PREFIX.length), text);
-      else if (id.startsWith(GROUP_PREFIX)) chatGroups.send(id, text);
+    send: async (id: string, text: string): Promise<boolean> => {
+      if (id.startsWith(REAL_DM_PREFIX)) return dm.sendMessage(id.slice(REAL_DM_PREFIX.length), text);
+      if (id.startsWith(GROUP_PREFIX)) return chatGroups.send(id, text);
+      return false;
     },
-    sendAudio: (id: string, blob: Blob, durationSec: number) => {
-      if (id.startsWith(REAL_DM_PREFIX)) dm.sendAudioMessage(id.slice(REAL_DM_PREFIX.length), blob, durationSec);
-      else if (id.startsWith(GROUP_PREFIX)) chatGroups.sendAudio(id, blob, durationSec);
+    sendAudio: async (id: string, blob: Blob, durationSec: number): Promise<boolean> => {
+      if (id.startsWith(REAL_DM_PREFIX)) return dm.sendAudioMessage(id.slice(REAL_DM_PREFIX.length), blob, durationSec);
+      if (id.startsWith(GROUP_PREFIX)) return chatGroups.sendAudio(id, blob, durationSec);
+      return false;
     },
     resolveAudioUrl: (path: string): Promise<string | null> => (path.startsWith('blob:') ? Promise.resolve(path) : dm.resolveAudioUrl(path)),
     editMessage: (id: string, messageId: string, text: string) => {

@@ -6,8 +6,8 @@ import { ConversationPane } from '@/components/community/ConversationPane';
 
 interface SidebarChatPanelProps {
   conversation: Conversation;
-  onSend: (text: string) => void;
-  onSendAudio: (blob: Blob, durationSec: number) => void;
+  onSend: (text: string) => void | Promise<boolean | void>;
+  onSendAudio: (blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow?: () => void;
   onEditMessage: (messageId: string, text: string) => void;

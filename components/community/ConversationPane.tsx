@@ -88,8 +88,9 @@ function formatPostDate(iso: string): string {
 
 interface ConversationPaneProps {
   conversation: Conversation;
-  onSend: (text: string) => void;
-  onSendAudio: (blob: Blob, durationSec: number) => void;
+  /** Resolve to `false` (or throw) when it wasn't sent: the pane keeps it and offers "Reintentar". */
+  onSend: (text: string) => void | Promise<boolean | void>;
+  onSendAudio: (blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow?: () => void;
   onEditMessage?: (messageId: string, text: string) => void;
@@ -218,10 +219,24 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     ? `${conversation.members?.length ?? 0} miembros`
     : 'Personal';
 
+  // Lo que no salió (sin internet, sesión vencida…) no se pierde: queda aquí hasta reintentar o descartar.
+  const [failed, setFailed] = useState<{ key: string; conversationId: string; label: string; run: () => void | Promise<boolean | void> }[]>([]);
+  const deliver = async (label: string, run: () => void | Promise<boolean | void>) => {
+    let ok = true;
+    try {
+      ok = (await run()) !== false;
+    } catch {
+      ok = false;
+    }
+    if (!ok) setFailed((f) => [...f, { key: crypto.randomUUID(), conversationId: conversation.id, label, run }]);
+  };
+  const failedHere = failed.filter((f) => f.conversationId === conversation.id);
+  const dropFailed = (key: string) => setFailed((list) => list.filter((f) => f.key !== key));
+
   const send = () => {
     const text = draft.trim();
     if (!text) return;
-    onSend(text);
+    void deliver(text, () => onSend(text));
     setDraft('');
   };
 
@@ -506,6 +521,24 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               {fileError || 'Enviando archivo…'}
             </p>
           )}
+          {failedHere.map((f) => (
+            <div key={f.key} role="alert" className="mb-1.5 flex items-center gap-2 rounded-xl bg-rose-500/10 px-3 py-1.5 text-[11px] text-rose-300 ring-1 ring-rose-500/30">
+              <span className="min-w-0 flex-1 truncate">No se envió: {f.label}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  dropFailed(f.key);
+                  void deliver(f.label, f.run);
+                }}
+                className="shrink-0 rounded-lg px-2 py-1 font-semibold text-rose-200 hover:bg-rose-500/20"
+              >
+                Reintentar
+              </button>
+              <button type="button" onClick={() => dropFailed(f.key)} aria-label="Descartar mensaje" className="shrink-0 rounded-lg px-1.5 py-1 hover:bg-rose-500/20">
+                ✕
+              </button>
+            </div>
+          ))}
           <input
             ref={fileRef}
             type="file"
@@ -608,7 +641,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                 <ArrowUp className="h-4 w-4" />
               </button>
             )}
-            <VoiceRecorder onSend={onSendAudio} onActiveChange={setRecorderActive} hideIdleButton={!!draft.trim()} />
+            <VoiceRecorder onSend={(blob, seconds) => void deliver('🎤 Nota de voz', () => onSendAudio(blob, seconds))} onActiveChange={setRecorderActive} hideIdleButton={!!draft.trim()} />
           </div>
         </div>
       )}
