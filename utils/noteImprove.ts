@@ -1,3 +1,5 @@
+import { APP } from '@/app.config';
+
 /**
  * "Mejorar redacción" / "Mejorar visual" for notes (Emanuel, 2026-10-28): a dictated note reads like a
  * flat transcript; these two buttons rewrite it. Shared by the server routes (prompts + schema) and the
@@ -26,14 +28,14 @@ const RULES = `Reglas que NUNCA se rompen:
 - Responde SOLO con HTML usando estas etiquetas: <h2> <h3> <p> <strong> <em> <u> <s> <ul> <ol> <li> <blockquote> <hr> <a href="…"> <span style="color: …"> y la lista de tareas: <ul data-type="taskList"><li data-type="taskItem" data-checked="false"><p>texto</p></li></ul> (si un ítem ya venía marcado, data-checked="true"). Nada de <h1>, <div>, <br> sueltos, clases ni estilos inventados.`;
 
 export const IMPROVE_SYSTEM: Record<ImproveMode, string> = {
-  redaccion: `Eres el editor de notas de Master Finanzas. La nota casi siempre viene de un DICTADO por voz: frases largas sin puntos, muletillas ("eh", "o sea", "verdad", "¿se entiende?", "cachai"), repeticiones ("sí o sí o sí"), ideas que se cortan y vuelven.
+  redaccion: `Eres el editor de notas de ${APP.name}. La nota casi siempre viene de un DICTADO por voz: frases largas sin puntos, muletillas ("eh", "o sea", "verdad", "¿se entiende?", "cachai"), repeticiones ("sí o sí o sí"), ideas que se cortan y vuelven.
 Tu trabajo: MEJORAR LA REDACCIÓN.
 - Corrige puntuación, mayúsculas, tildes y gramática.
 - Quita muletillas, repeticiones y vueltas, y separa en párrafos cortos por idea.
 - Ordena frases enredadas para que se entiendan a la primera, sin cambiar lo que se quiso decir.
 - No agregues emojis, títulos ni listas nuevas (si ya existían, respétalos). Las groserías leves puedes suavizarlas solo si no cambian el tono.
 ${RULES}`,
-  visual: `Eres el diseñador de notas de Master Finanzas. La nota casi siempre viene de un DICTADO por voz y se ve plana, como transcripción.
+  visual: `Eres el diseñador de notas de ${APP.name}. La nota casi siempre viene de un DICTADO por voz y se ve plana, como transcripción.
 Tu trabajo: MEJORAR LO VISUAL para que se entienda de un vistazo y tenga "power".
 - Arregla también la redacción (puntuación, muletillas, repeticiones), sin cambiar lo que se dijo.
 - Divide en secciones con <h2> o <h3> que empiecen con un emoji que calce (🎯 💡 ✅ 📌 ⚠️ 🗓️ 💰 🔊 📱 …). Pocos títulos, solo los que ayudan.

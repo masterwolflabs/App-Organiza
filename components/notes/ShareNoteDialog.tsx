@@ -1,5 +1,6 @@
 'use client';
 
+import { APP } from '@/app.config';
 import React, { useState } from 'react';
 import { NoteMember, NoteShareLink, NoteShareRole } from '@/types/notes';
 import { AccountProfile } from '@/types/community';
@@ -147,7 +148,7 @@ export const ShareNoteDialog: React.FC<ShareNoteDialogProps> = ({
             </button>
           )}
           <p className="mt-2 text-[11px] leading-relaxed text-zinc-500">
-            Cualquier persona con el link puede abrirla, aunque no tenga cuenta en Master Finanzas.
+            Cualquier persona con el link puede abrirla, aunque no tenga cuenta en {APP.name}.
           </p>
         </div>
 
@@ -192,7 +193,7 @@ export const ShareNoteDialog: React.FC<ShareNoteDialogProps> = ({
                 onChange={(e) => setAddUserId(e.target.value)}
                 className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 py-2 text-xs text-zinc-300 focus:outline-none"
               >
-                <option value="">Agregar persona de Master Finanzas…</option>
+                <option value="">Agregar persona de {APP.name}…</option>
                 {addable.map((a) => (
                   <option key={a.id} value={a.id}>
                     {a.displayName}

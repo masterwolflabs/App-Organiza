@@ -1,5 +1,6 @@
 'use client';
 
+import { APP } from '@/app.config';
 import React, { useEffect, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from '@tiptap/react';
@@ -38,7 +39,7 @@ const EmbedView: React.FC<NodeViewProps> = ({ node, deleteNode, editor }) => {
           <p className="text-sm text-zinc-500">Base de datos sin vincular.</p>
         ) : !store ? (
           <p className="flex items-center gap-2 text-sm text-zinc-400">
-            <Database className="h-4 w-4" /> Aquí hay una base de datos. Inicia sesión en Master Finanzas para verla.
+            <Database className="h-4 w-4" /> Aquí hay una base de datos. Inicia sesión en {APP.name} para verla.
           </p>
         ) : (
           <DatabaseTable databaseId={id} embedded onOpenFull={openFull} />

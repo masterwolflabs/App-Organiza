@@ -1,5 +1,6 @@
 'use client';
 
+import { APP } from '@/app.config';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
@@ -90,7 +91,7 @@ export default function SharedNotePage() {
           {closed ? 'Puedes volver a abrirla con el mismo link.' : 'El link puede haber sido desactivado o la nota eliminada.'}
         </p>
         <a href="/" className="mt-3 rounded-xl bg-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-500">
-          Ir a Master Finanzas
+          Ir a {APP.name}
         </a>
       </div>
     );
@@ -136,7 +137,7 @@ export default function SharedNotePage() {
         role={role}
         layout="full"
         imageStore={imageStore}
-        backLabel="Master Finanzas"
+        backLabel={APP.name}
         onCreate={async () => null}
         onUpdate={onUpdate}
         onDelete={async () => {}}

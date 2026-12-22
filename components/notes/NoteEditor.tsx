@@ -1,5 +1,6 @@
 'use client';
 
+import { APP } from '@/app.config';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorContent, getHTMLFromFragment, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -480,7 +481,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const requireUpload = () => {
     if (imageStore.canUpload === false) {
-      notify('Para adjuntar imágenes o archivos necesitas una cuenta de Master Finanzas.');
+      notify(`Para adjuntar imágenes o archivos necesitas una cuenta de ${APP.name}.`);
       return false;
     }
     return true;

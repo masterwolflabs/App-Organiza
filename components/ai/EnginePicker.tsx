@@ -1,5 +1,6 @@
 'use client';
 
+import { APP } from '@/app.config';
 import React, { useState } from 'react';
 import { Check, ChevronDown, Cpu, Lock, Sparkles } from 'lucide-react';
 import { minPlanForEngine } from '@/utils/plans';
@@ -49,7 +50,7 @@ export const EnginePicker: React.FC<{ value: string; onChange: (id: string) => v
         className="flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-sm font-semibold text-white hover:bg-white/[0.06]"
         title="Elegir motor"
       >
-        <span className="hidden sm:inline">Master Finanzas</span>
+        <span className="hidden sm:inline">{APP.name}</span>
         <span className="text-zinc-400 sm:font-normal">{current.label}</span>
         <ChevronDown className="h-4 w-4 text-zinc-500" />
       </button>
@@ -58,7 +59,7 @@ export const EnginePicker: React.FC<{ value: string; onChange: (id: string) => v
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} />
           <div className="absolute left-0 top-full z-40 mt-1 w-72 overflow-hidden rounded-2xl border border-zinc-800 bg-[#121317] p-1.5 shadow-2xl shadow-black/60">
             <p className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-              <Sparkles className="h-3 w-3" /> Master Finanzas
+              <Sparkles className="h-3 w-3" /> {APP.name}
             </p>
             {tiers.map(row)}
             {models.length > 0 && (

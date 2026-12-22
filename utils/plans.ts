@@ -3,6 +3,8 @@
 // A user's plan lives in the `user_plans` table and is assigned manually (SQL
 // editor) during this test phase; no row = FREE. Pure data: client + server.
 
+import { APP } from '@/app.config';
+
 export type PlanId = 'free' | 'go' | 'pro' | 'max';
 
 export interface PlanDef {
@@ -63,7 +65,7 @@ export const PLANS: PlanDef[] = [
     name: 'Pro',
     priceUSD: 19.99,
     introPriceUSD: 9.99,
-    tagline: 'Master Finanzas en serio.',
+    tagline: `${APP.name} en serio.`,
     benefits: ['Sin anuncios', '8.000 créditos al mes', 'Todos los motores y modo Profundo', 'Expediente mensual y reportes avanzados', 'Más documentos procesados · 10 GB'],
     missing: [],
     monthlyCredits: 8000,
