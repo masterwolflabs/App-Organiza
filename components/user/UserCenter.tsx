@@ -2,7 +2,7 @@
 
 import { BodyPref } from '@/components/organiza/BodyPref';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Database, Gem, HardDrive, Loader2, Palette, Settings, ShieldCheck, UserRound, Vault, X } from 'lucide-react';
+import { ArrowLeft, Check, Database, Gem, HardDrive, Info, Loader2, Palette, Settings, ShieldCheck, UserRound, Vault, X } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { BodyPortal } from '@/components/ui/BodyPortal';
@@ -12,6 +12,7 @@ import { loadClock, saveClock, useAppNow, type ClockPref } from '@/utils/appCloc
 import { UiPrefs } from '@/utils/uiPrefs';
 import { EdgeDrawer } from '@/components/ui/EdgeDrawer';
 import { PlanPage } from '@/components/plans/PlansView';
+import { Almacenamiento, Datos, EsteDispositivo, Informacion } from '@/components/user/AccountSections';
 import { SoundList } from '@/components/organiza/PanelControls';
 
 /** 'perfil' | 'seguridad' | 'configuracion', o la clave de una página propia de la app (SETTINGS_PAGES). */
@@ -45,16 +46,17 @@ export interface SettingsApi {
 
 const NAV: { key: UserSection; label: string; icon: React.ElementType }[] = [
   { key: 'perfil', label: 'Perfil', icon: UserRound },
+  { key: 'info', label: 'Información de cuenta', icon: Info },
   { key: 'seguridad', label: 'Seguridad e inicio de sesión', icon: ShieldCheck },
-  { key: 'configuracion', label: 'Configuración', icon: Settings },
+  { key: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive },
   { key: 'plan', label: 'Plan', icon: Gem },
+  { key: 'datos', label: 'Datos y privacidad', icon: Database },
+  { key: 'configuracion', label: 'Configuración', icon: Settings },
 ];
 
 // Del Centro de usuario de Finance; llegan a la plantilla en las próximas fases.
 const SOON: { label: string; icon: React.ElementType }[] = [
-  { label: 'Almacenamiento', icon: HardDrive },
   { label: 'Bóveda cifrada', icon: Vault },
-  { label: 'Datos y privacidad', icon: Database },
 ];
 
 /**
@@ -128,7 +130,10 @@ export const UserCenter: React.FC<{
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
             <div className={`mx-auto space-y-6 ${section === 'plan' ? 'max-w-6xl' : 'max-w-2xl'}`}>
               {section === 'perfil' && <Perfil user={user} onSaved={onProfileSaved} />}
+              {section === 'info' && <Informacion email={user.email} providers={user.providers} onGoProfile={() => setSection('perfil')} />}
               {section === 'seguridad' && <Seguridad user={user} />}
+              {section === 'almacenamiento' && <Almacenamiento userId={user.id} />}
+              {section === 'datos' && <Datos />}
               {section === 'configuracion' && <Configuracion settings={settings} pages={pages} go={setSection} />}
               {section === 'plan' && <PlanPage userId={user.id} />}
               {Page && <Page />}
@@ -256,6 +261,7 @@ const Seguridad: React.FC<{ user: UserInfo }> = ({ user }) => {
           </button>
         </form>
       </Card>
+      <EsteDispositivo />
       <Card title="Otros dispositivos" description="Cierra tu sesión en todos los demás navegadores y teléfonos. Este queda abierto.">
         <button onClick={signOutOthers} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-xl border border-rose-500/40 px-4 py-2 text-sm font-semibold text-rose-300 hover:bg-rose-500/10 disabled:opacity-50">
           {busy === 'others' && <Loader2 className="h-4 w-4 animate-spin" />} Cerrar sesión en los otros dispositivos
