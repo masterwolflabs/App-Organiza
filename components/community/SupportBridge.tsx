@@ -61,10 +61,18 @@ export const SupportAttachmentBubble: React.FC<{ attachment: SupportAttachment; 
 
   const open = () => {
     // Open the tab synchronously (popup blockers), then point it at the signed URL.
-    const tab = window.open('', '_blank', 'noopener,noreferrer');
-    bridge?.resolveFileUrl(attachment.path).then((u) => {
+    // Sin «noopener»: con él, open() no devuelve la pestaña y quedaba en blanco.
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    const failed = () => {
+      tab?.close();
+      alert('No se pudo abrir el archivo. Inténtalo de nuevo.');
+    };
+    if (!bridge) return failed();
+    bridge.resolveFileUrl(attachment.path).then((u) => {
       if (tab && u) tab.location.href = u;
-    });
+      else failed();
+    }, failed);
   };
   return (
     <button

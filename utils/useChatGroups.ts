@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { ActiveSession } from '@/types/auth';
 import { AccountProfile, CommunityMessage, Conversation, SupportAttachment } from '@/types/community';
 import { attachmentLabel, FILES_BUCKET, uploadChatFile } from '@/utils/useCommunityAccounts';
 import { compressImageForNote } from '@/utils/image';
+import { arrivedAfter, readAll } from '@/utils/readAll';
 import { appOf, ChatScope, scopeQuery, sendAppFor } from '@/utils/chatScope';
 
 // Real chat groups (schema.sql "2026-10-04, grupos de chat"). Each group is a
@@ -61,27 +62,41 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
   const [messages, setMessages] = useState<MessageRow[]>([]);
   const [reads, setReads] = useState<ReadRow[]>([]);
   const me = session?.userId ?? null;
+  /** Número de la última carga que partió y de la última que quedó en pantalla. */
+  const started = useRef(0);
+  const applied = useRef(0);
 
   const load = useCallback(async () => {
     if (!me) return;
     // Canales por app: solo los grupos de esta app (en la nube, los de la app elegida o todos).
-    const { data: g } = await scopeQuery(supabase.from('chat_groups').select('*'), scope.filter).order('created_at', { ascending: false });
-    const ids = ((g ?? []) as GroupRow[]).map((x) => x.id);
-    setGroups((g ?? []) as GroupRow[]);
+    const n = ++started.current;
+    const alive = () => n === started.current; // una carga más nueva (o salir) corta los reintentos de esta
+    const g = await readAll<GroupRow>((from, to) => scopeQuery(supabase.from('chat_groups').select('*'), scope.filter).order('created_at', { ascending: false }).order('id').range(from, to), alive);
+    if (!g || n < applied.current) return; // sin respuesta, o ya hay una carga más nueva en pantalla
+    const ids = g.map((x) => x.id);
     if (!ids.length) {
+      applied.current = n;
+      setGroups([]);
       setMembers([]);
       setMessages([]);
       setReads([]);
       return;
     }
-    const [{ data: m }, { data: msg }, { data: r }] = await Promise.all([
-      supabase.from('chat_group_members').select('group_id, user_id, role').in('group_id', ids),
-      supabase.from('chat_group_messages').select('*').in('group_id', ids).order('created_at', { ascending: true }).limit(3000),
-      supabase.from('chat_group_reads').select('*').in('group_id', ids),
+    const [m, msg, r] = await Promise.all([
+      readAll<MemberRow>((from, to) => supabase.from('chat_group_members').select('group_id, user_id, role').in('group_id', ids).order('group_id').order('user_id').range(from, to), alive),
+      readAll<MessageRow>((from, to) => supabase.from('chat_group_messages').select('*').in('group_id', ids).order('created_at', { ascending: true }).order('id').range(from, to), alive),
+      readAll<ReadRow>((from, to) => supabase.from('chat_group_reads').select('*').in('group_id', ids).order('group_id').order('user_id').range(from, to), alive),
     ]);
-    setMembers((m ?? []) as MemberRow[]);
-    setMessages((msg ?? []) as MessageRow[]);
-    setReads((r ?? []) as ReadRow[]);
+    if (n < applied.current) return;
+    applied.current = n;
+    setGroups(g);
+    if (m) setMembers(m);
+    if (msg) {
+      const isNew = arrivedAfter(msg);
+      // Lo que llegó en vivo mientras se leía no se pierde.
+      setMessages((prev) => [...msg, ...prev.filter((x) => ids.includes(x.group_id) && isNew(x.id, x.created_at))]);
+    }
+    if (r) setReads(r);
   }, [me, scope.filter]);
 
   useEffect(() => {
@@ -125,8 +140,20 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
     return () => {
       if (deliverTimer) clearTimeout(deliverTimer);
       supabase.removeChannel(channel);
+      applied.current = ++started.current; // lo que venga en camino ya no se muestra
     };
   }, [me, load]);
+
+  // Otra cuenta: lo de la anterior no se queda a la vista mientras carga.
+  useEffect(
+    () => () => {
+      setGroups([]);
+      setMembers([]);
+      setMessages([]);
+      setReads([]);
+    },
+    [me]
+  );
 
   const avatarOf = useCallback(
     (userId: string) => (userId === me ? myAvatarUrl ?? session?.avatarUrl ?? null : accounts.find((a) => a.id === userId)?.avatarUrl ?? null),

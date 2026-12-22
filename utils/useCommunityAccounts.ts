@@ -5,6 +5,7 @@ import { appMatches, appOf, ChatScope, scopeQuery, sendAppFor } from '@/utils/ch
 import { supabase } from '@/lib/supabaseClient';
 import { ActiveSession } from '@/types/auth';
 import { AccountProfile, CommunityMessage, Conversation, SupportAttachment } from '@/types/community';
+import { arrivedAfter, readAll } from '@/utils/readAll';
 
 // Every real "Personas" conversation id is namespaced with this prefix so
 // app/page.tsx's handleSendCommunityMessage can tell a real account apart
@@ -90,6 +91,8 @@ function rowToMessage(m: DirectMessageRow, own: boolean): CommunityMessage {
 export function useCommunityAccounts(session: ActiveSession | null, scope: ChatScope = { filter: null, send: null }) {
   const [profiles, setProfiles] = useState<AccountProfile[]>([]);
   const [messagesByUser, setMessagesByUser] = useState<Record<string, CommunityMessage[]>>({});
+  /** A qué cuenta y vista pertenece lo que está en pantalla (null = nada). */
+  const shown = useRef<string | null>(null);
   // Chat por app (plantilla): con qué app se guarda un mensaje nuevo a esta persona.
   const messagesRef = useRef(messagesByUser);
   messagesRef.current = messagesByUser;
@@ -101,8 +104,18 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
+    const alive = () => !cancelled;
+    const key = `${session.userId}|${scope.filter ?? ''}`;
 
     (async () => {
+      // Otra cuenta: lo de la anterior no se queda a la vista mientras carga.
+      if (!shown.current?.startsWith(session.userId)) {
+        if (shown.current) {
+          setProfiles([]);
+          setMessagesByUser({});
+        }
+        shown.current = key;
+      }
       // Keeps this account's directory entry current on every login —
       // client-side upsert instead of a DB trigger, consistent with this
       // app's plain-client-+-RLS style everywhere else.
@@ -112,32 +125,55 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
         await supabase.from('profiles').update({ avatarUrl: session.avatarUrl }).eq('id', session.userId).is('avatarUrl', null);
       }
 
-      const [{ data: profileRows }, { data: messageRows }] = await Promise.all([
+      const [profileRows, messageRows] = await Promise.all([
         // Directory fields only — email/phone/birth date of other accounts are private.
-        supabase.from('profiles').select('id, "displayName", "avatarUrl"').neq('id', session.userId),
-        scopeQuery(
-          supabase.from('direct_messages').select('*').or(`senderId.eq.${session.userId},recipientId.eq.${session.userId}`),
-          scope.filter
-        ).order('created_at', { ascending: true }),
+        readAll<{ id: string; displayName: string; avatarUrl?: string | null }>(
+          (from, to) => supabase.from('profiles').select('id, "displayName", "avatarUrl"').neq('id', session.userId).order('id').range(from, to),
+          alive
+        ),
+        readAll<DirectMessageRow>(
+          (from, to) =>
+            scopeQuery(
+              supabase.from('direct_messages').select('*').or(`senderId.eq.${session.userId},recipientId.eq.${session.userId}`),
+              scope.filter
+            )
+              .order('created_at', { ascending: true })
+              .order('id')
+              .range(from, to),
+          alive
+        ),
       ]);
       if (cancelled) return;
 
-      setProfiles(
-        ((profileRows ?? []) as { id: string; displayName: string; avatarUrl?: string | null }[]).map((p) => ({
-          id: p.id,
-          displayName: p.displayName || 'Cuenta',
-          email: '',
-          avatarUrl: p.avatarUrl ?? null,
-        }))
-      );
+      if (profileRows)
+        setProfiles(
+          profileRows.map((p) => ({
+            id: p.id,
+            displayName: p.displayName || 'Cuenta',
+            email: '',
+            avatarUrl: p.avatarUrl ?? null,
+          }))
+        );
+      if (!messageRows) return;
 
       const buckets: Record<string, CommunityMessage[]> = {};
-      ((messageRows ?? []) as DirectMessageRow[]).forEach((m) => {
+      messageRows.forEach((m) => {
         const own = m.senderId === session.userId;
         const otherId = own ? m.recipientId : m.senderId;
         (buckets[otherId] ??= []).push(rowToMessage(m, own));
       });
-      setMessagesByUser(buckets);
+      const reload = shown.current === key;
+      shown.current = key;
+      const isNew = arrivedAfter(messageRows);
+      setMessagesByUser((prev) => {
+        if (!reload) return buckets; // lo que había era de otra vista
+        const next = { ...buckets };
+        Object.entries(prev).forEach(([otherId, list]) => {
+          const extra = list.filter((m) => isNew(m.id, m.createdAt));
+          if (extra.length) next[otherId] = [...(buckets[otherId] ?? []), ...extra];
+        });
+        return next;
+      });
       // My app received everything addressed to me → senders see ✓✓.
       supabase.rpc('mark_dm_delivered').then(() => {});
     })();

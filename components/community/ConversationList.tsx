@@ -6,6 +6,7 @@ import { Avatar } from '@/components/community/Avatar';
 import { EmptyState } from '@/components/community/EmptyState';
 import { Search, SquarePen, BellDot, Star, Archive, Pin, HardDrive, Sparkles } from 'lucide-react';
 import { useGroupsBridge } from '@/components/community/GroupsBridge';
+import { useWaitingConnection } from '@/utils/readAll';
 
 type KindFilter = 'all' | ConversationKind | 'support';
 type QuickFilter = 'none' | 'unread' | 'favorite' | 'archived' | 'starred';
@@ -43,6 +44,7 @@ interface ConversationListProps {
 
 export const ConversationList: React.FC<ConversationListProps> = ({ conversations, selectedId, onSelect, onNewChat, onOpenStorage }) => {
   const bridge = useGroupsBridge();
+  const offline = useWaitingConnection();
   const starred = bridge?.starred ?? [];
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
   const [quickFilter, setQuickFilter] = useState<QuickFilter>('none');
@@ -159,14 +161,16 @@ export const ConversationList: React.FC<ConversationListProps> = ({ conversation
           )
         ) : visible.length === 0 ? (
           <EmptyState
-            title={conversations.length === 0 ? 'Todavía no tienes conversaciones.' : 'Nada por aquí.'}
+            title={offline ? 'Sin conexión.' : conversations.length === 0 ? 'Todavía no tienes conversaciones.' : 'Nada por aquí.'}
             subtitle={
-              conversations.length === 0
+              offline
+                ? 'Tus chats aparecen solos apenas vuelva internet.'
+                : conversations.length === 0
                 ? 'Cuando conectes con otras personas, tus conversaciones aparecerán aquí.'
                 : 'Prueba con otro filtro o búsqueda.'
             }
             action={
-              conversations.length === 0 && (
+              !offline && conversations.length === 0 && (
                 <button
                   onClick={onNewChat}
                   className="mt-1 flex items-center gap-2 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500"
