@@ -17,6 +17,8 @@ interface WithId {
 /** Why the last save failed, so the editor can say it instead of guessing. */
 export const lastSaveError = { message: '' };
 
+const PAGE = 1000;
+
 export function useSupabaseCollection<T extends WithId>(table: string, ownerScope: string | null) {
   const [items, setItems] = useState<T[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,19 +32,37 @@ export function useSupabaseCollection<T extends WithId>(table: string, ownerScop
     }
     const myRequest = ++requestId.current;
     setLoading(true);
-    const { data, error } = await supabase
-      .from(table)
-      .select('*')
-      .eq('owner_scope', ownerScope)
-      .order('created_at', { ascending: false });
-
-    if (myRequest !== requestId.current) return; // a newer scope switch superseded this fetch
-    if (!error && data) setItems(data as T[]);
+    // A cut is not "there is nothing": retry until it answers, and keep `loading` meanwhile
+    // (the automatic charges wait for it). Pages of 1000, the most Supabase returns per read.
+    const rows: T[] = [];
+    for (let tries = 0; ; ) {
+      const { data, error, status } = await supabase
+        .from(table)
+        .select('*')
+        .eq('owner_scope', ownerScope)
+        .order('created_at', { ascending: false })
+        .order('id')
+        .range(rows.length, rows.length + PAGE - 1);
+      if (myRequest !== requestId.current) return; // a newer scope switch superseded this fetch
+      if (!error) {
+        rows.push(...(data as T[]));
+        if (data.length === PAGE) continue;
+        setItems(rows);
+        break;
+      }
+      const passing = status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
+      if (!passing) break; // missing table or no permission: retrying won't help
+      await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** tries++, 15_000)));
+      if (myRequest !== requestId.current) return;
+    }
     setLoading(false);
   }, [table, ownerScope]);
 
   useEffect(() => {
     refetch();
+    return () => {
+      requestId.current++; // stops the retries when the screen closes
+    };
   }, [refetch]);
 
   const add = useCallback(
