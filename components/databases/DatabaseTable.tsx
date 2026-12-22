@@ -428,6 +428,7 @@ export const DatabaseTable: React.FC<{
   const props = useMemo(() => db?.properties ?? [], [db?.properties]);
 
   if (status === 'loading') return <div className="flex items-center gap-2 px-4 py-6 text-sm text-zinc-500"><Loader2 className="h-4 w-4 animate-spin" /> Cargando base de datos…</div>;
+  if (status === 'error') return <p className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-sm text-zinc-500">No se pudo abrir esta base de datos. Tus datos siguen guardados: recarga la página para intentarlo de nuevo.</p>;
   if (status !== 'ready' || !db)
     return <p className="rounded-xl border border-dashed border-white/10 px-4 py-5 text-sm text-zinc-500">Esta base de datos no está disponible (se eliminó o no tienes acceso).</p>;
 

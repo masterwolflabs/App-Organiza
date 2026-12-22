@@ -16,7 +16,8 @@ import type { CellValue, DbProperty, DbRow, UserDatabase } from '@/utils/databas
 export interface DatabaseStore {
   list(): Promise<UserDatabase[]>;
   create(input: { title: string; icon: string | null; properties: DbProperty[]; rows: Record<string, CellValue>[] }): Promise<UserDatabase | null>;
-  get(id: string): Promise<{ db: UserDatabase; rows: DbRow[] } | null>;
+  /** null = it doesn't exist; throws when it couldn't be read. */
+  get(id: string, stopped?: () => boolean): Promise<{ db: UserDatabase; rows: DbRow[] } | null>;
   updateDb(id: string, patch: Partial<Pick<UserDatabase, 'title' | 'icon' | 'properties'>>): Promise<boolean>;
   addRow(databaseId: string, values: Record<string, CellValue>, position: number): Promise<DbRow | null>;
   updateRow(id: string, values: Record<string, CellValue>): Promise<boolean>;
@@ -31,19 +32,49 @@ const toDb = (r: DbRecord): UserDatabase => ({ id: r.id, title: r.title, icon: r
 type RowRecord = { id: string; values: Record<string, CellValue>; position: number };
 const toRow = (r: RowRecord): DbRow => ({ id: r.id, values: r.values ?? {}, position: r.position });
 
+const PAGE = 1000;
+type Read<T> = { data: T | null; error: { message: string } | null; status: number };
+
+/**
+ * A cut is not "there is nothing": a read that fails in passing retries until it answers.
+ * Anything else (missing table, no permission) throws. `stopped` ends it when the screen closes.
+ */
+async function readRetrying<T>(read: () => PromiseLike<Read<T>>, stopped?: () => boolean): Promise<T | null> {
+  for (let tries = 0; ; ) {
+    const { data, error, status } = await read();
+    if (!error) return data;
+    const passing = status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
+    if (!passing || stopped?.()) throw new Error(error.message);
+    await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** tries++, 15_000)));
+    if (stopped?.()) throw new Error(error.message);
+  }
+}
+
+/** Every page of a read: Supabase returns at most 1000 rows each time. */
+async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<Read<T[]>>, stopped?: () => boolean): Promise<T[]> {
+  const all: T[] = [];
+  for (;;) {
+    const rows = (await readRetrying(() => page(all.length, all.length + PAGE - 1), stopped)) ?? [];
+    all.push(...rows);
+    if (rows.length < PAGE) return all;
+  }
+}
+
 export function supabaseDatabaseStore(ownerScope: string): DatabaseStore {
   const now = () => new Date().toISOString();
   return {
     scope: ownerScope,
     async list() {
-      const { data, error } = await supabase
-        .from('app_databases')
-        .select('id, title, icon, properties, updated_at')
-        .eq('app', APP.slug)
-        .eq('owner_scope', ownerScope)
-        .is('deleted_at', null)
-        .order('updated_at', { ascending: false });
-      return error || !data ? [] : (data as DbRecord[]).map(toDb);
+      const data = await readRetrying<DbRecord[]>(() =>
+        supabase
+          .from('app_databases')
+          .select('id, title, icon, properties, updated_at')
+          .eq('app', APP.slug)
+          .eq('owner_scope', ownerScope)
+          .is('deleted_at', null)
+          .order('updated_at', { ascending: false }),
+      ).catch(() => null); // not a cut (missing table): creating one already explains it
+      return (data ?? []).map(toDb);
     },
     async create({ title, icon, properties, rows }) {
       const { data, error } = await supabase
@@ -57,13 +88,13 @@ export function supabaseDatabaseStore(ownerScope: string): DatabaseStore {
       }
       return toDb(data as DbRecord);
     },
-    async get(id) {
-      const [{ data: db }, { data: rows }] = await Promise.all([
-        supabase.from('app_databases').select('id, title, icon, properties, updated_at').eq('id', id).is('deleted_at', null).maybeSingle(),
-        supabase.from('app_database_rows').select('id, values, position').eq('database_id', id).order('position'),
+    async get(id, stopped) {
+      const [db, rows] = await Promise.all([
+        readRetrying<DbRecord>(() => supabase.from('app_databases').select('id, title, icon, properties, updated_at').eq('id', id).is('deleted_at', null).maybeSingle(), stopped),
+        readAllPages<RowRecord>((from, to) => supabase.from('app_database_rows').select('id, values, position').eq('database_id', id).order('position').order('id').range(from, to), stopped),
       ]);
       if (!db) return null;
-      return { db: toDb(db as DbRecord), rows: ((rows ?? []) as RowRecord[]).map(toRow) };
+      return { db: toDb(db), rows: rows.map(toRow) };
     },
     async updateDb(id, patch) {
       const { error } = await supabase.from('app_databases').update({ ...patch, updated_at: now() }).eq('id', id);
@@ -125,7 +156,7 @@ export function useDatabaseDoc(id: string | null) {
     let alive = true;
     setStatus('loading');
     store
-      .get(id)
+      .get(id, () => !alive)
       .then((r) => {
         if (!alive) return;
         if (!r) return setStatus('missing');
