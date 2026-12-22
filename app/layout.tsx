@@ -7,6 +7,7 @@ import { APP } from "@/app.config";
 import { THEME_BOOT_SCRIPT } from "@/utils/theme";
 import { APPEARANCE_BOOT_SCRIPT } from "@/utils/appearance";
 import { GlobalFileDrop } from "@/components/ui/GlobalFileDrop";
+import { AccountPaused } from "@/components/ui/AccountPaused";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 // Títulos grandes y expresivos (igual que Finance).
@@ -29,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body suppressHydrationWarning className="bg-[#09090b] text-zinc-100 antialiased h-full">
         {children}
         <GlobalFileDrop />
+        <AccountPaused />
       </body>
     </html>
   );
