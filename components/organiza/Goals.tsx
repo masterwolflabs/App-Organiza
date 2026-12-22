@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Pause, Pencil, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
+import { iso } from '@/components/organiza/model';
 import { useConfirm } from '@/components/ui/confirm';
 import { authFetch } from '@/lib/authFetch';
 import { cloudAI } from '@/lib/aiClient';
@@ -26,7 +27,7 @@ const fmt = (v: number | null | undefined, unit = '') => (v === null || v === un
 const day = (s: string | null) => (s ? new Date(`${s}T12:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' }) : '');
 const field = 'w-full rounded-xl bg-white/[0.05] px-3 py-2 text-sm text-white outline-none ring-1 ring-white/10 focus:ring-red-400/60';
 const typeOf = (t: GoalType) => GOAL_TYPES.find((x) => x.id === t) ?? GOAL_TYPES[0];
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => iso(new Date());
 
 /** Las respuestas de la evaluación que le sirven a la IA (en palabras). */
 export function profileOf(state: ReturnType<typeof useAssessment>['state']): Record<string, string> {
@@ -138,13 +139,13 @@ const Editor: React.FC<{ g: Goal | null; logs: WorkoutLog[]; body: BodyLog[]; ap
     const base = { type, title: title.trim(), outcome: outcome.trim(), metric, unit, target: tnum, period_weeks: w, next_action: next.trim() };
     if (g) {
       const reviewFrom = g.started_at ? new Date(`${g.started_at}T12:00`) : new Date();
-      const review_at = g.status === 'activo' && w ? new Date(reviewFrom.getTime() + w * 7 * 86_400_000).toISOString().slice(0, 10) : g.review_at;
+      const review_at = g.status === 'activo' && w ? iso(new Date(reviewFrom.getTime() + w * 7 * 86_400_000)) : g.review_at;
       // Si cambia el indicador de un objetivo activo, el punto de partida pasa a ser tu valor de hoy.
       const sameMetric = JSON.stringify(g.metric) === JSON.stringify(metric);
-      await api.patch(g.id, { ...base, review_at, ...(g.status === 'activo' && !sameMetric ? { baseline: cur.value, started_at: new Date().toISOString().slice(0, 10) } : {}) }, 'Modificado por ti');
+      await api.patch(g.id, { ...base, review_at, ...(g.status === 'activo' && !sameMetric ? { baseline: cur.value, started_at: today() } : {}) }, 'Modificado por ti');
     } else {
       const now = new Date();
-      await api.add({ ...base, baseline: cur.value, started_at: now.toISOString().slice(0, 10), review_at: w ? new Date(now.getTime() + w * 7 * 86_400_000).toISOString().slice(0, 10) : null, status: 'activo', why: '', how: metricLabel(metric), source: 'usuario' }, 'Creado por ti');
+      await api.add({ ...base, baseline: cur.value, started_at: iso(now), review_at: w ? iso(new Date(now.getTime() + w * 7 * 86_400_000)) : null, status: 'activo', why: '', how: metricLabel(metric), source: 'usuario' }, 'Creado por ti');
     }
     setBusy(false);
     onClose();

@@ -71,7 +71,9 @@ export const Timeline: React.FC<{
   onOpen: (key: string) => void;
 }> = ({ items, startKey, endKey, depsOf, zoom, onZoom, onOpen }) => {
   const scroller = useRef<HTMLDivElement>(null);
-  const today = toDay(new Date().toISOString().slice(0, 10));
+  // Hoy según tu reloj (toISOString da la hora de Londres: en Chile, desde las 21:00 ya era mañana).
+  const now = new Date();
+  const today = Math.round(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY);
   const rows = useMemo(
     () =>
       items.map((it) => {
