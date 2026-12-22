@@ -71,16 +71,16 @@ export const BottomDock: React.FC<BottomDockProps> = ({ activeSection, onNavigat
   return (
     <>
       {/* Celular: píldora flotante */}
-      <nav className="fixed inset-x-4 bottom-4 z-40 md:hidden">
+      <nav className="fixed inset-x-3 bottom-4 z-40 md:hidden">
         <div className="relative mx-auto flex max-w-md items-end justify-between rounded-full border border-sky-500/30 bg-[#0c0f1a]/90 px-3 pb-3 pt-3 shadow-2xl shadow-sky-500/20 backdrop-blur-xl">
           {items.map((item) => {
             const Icon = item.icon;
-            if (item.isCenter) return <div key={item.key} className="relative flex w-12 flex-col items-center">{center(item)}</div>;
+            if (item.isCenter) return <div key={item.key} className="relative flex w-12 shrink-0 flex-col items-center">{center(item)}</div>;
             return (
               <button
                 key={item.key}
                 onClick={() => handleClick(item)}
-                className={`flex w-12 flex-col items-center gap-1 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
+                className={`flex min-w-8 flex-auto flex-col items-center gap-1 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
               >
                 <Icon className="h-5 w-5" strokeWidth={1.75} />
                 <span className="text-[10px] font-medium">{item.label}</span>

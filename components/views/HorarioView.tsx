@@ -404,9 +404,9 @@ export const HorarioView: React.FC = () => {
               </div>
             )}
             <button type="button" onClick={() => setFocusToday(!focusToday)} aria-pressed={focusToday} data-help="Lo que ya pasó en gris, hoy a todo color y lo que viene a media luz" className={`${view === 'tablero' ? '' : 'ml-auto'} rounded-lg px-2.5 py-1 text-xs font-semibold ring-1 ${focusToday ? 'bg-amber-500/15 text-amber-200 ring-amber-400/40' : 'text-zinc-400 ring-white/10 hover:bg-white/[0.06]'}`}>🎯 Enfocar hoy</button>
-            <label className="flex items-center gap-1.5 text-xs text-zinc-400" data-help="Desde dónde parte cada día; lo de madrugada va al final">
+            <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-zinc-400" data-help="Desde dónde parte cada día; lo de madrugada va al final">
               <span className="hidden sm:inline">☀️ Comenzar desde</span>
-              <select value={dayStart} onChange={(e) => setDayStart(e.target.value)} className="rounded-lg bg-white/[0.05] px-2 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-white/10 outline-none">
+              <select value={dayStart} onChange={(e) => setDayStart(e.target.value)} className="min-w-0 max-w-44 rounded-lg bg-white/[0.05] px-2 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-white/10 outline-none">
                 <option value="h:00:00">Medianoche</option>
                 {startChoices.map((i) => <option key={i.id} value={`a:${refOf(i.title)}`}>{iconText(i.icon) || emojiFor(i.title)} {i.title}</option>)}
                 {['04:00', '05:00', '06:00', '07:00', '08:00'].map((t) => <option key={t} value={`h:${t}`}>Las {t}</option>)}

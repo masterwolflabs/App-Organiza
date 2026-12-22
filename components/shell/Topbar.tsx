@@ -43,22 +43,23 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
   };
 
   return (
-    <header className="flex items-center gap-4 border-b border-zinc-800/80 bg-[#09090b]/80 px-4 py-4 backdrop-blur-xl sm:px-6 lg:px-8">
+    <header className="flex items-center gap-1.5 border-b border-zinc-800/80 bg-[#09090b]/80 px-3 py-4 backdrop-blur-xl sm:gap-3 sm:px-6 lg:gap-4 lg:px-8">
       <button onClick={onOpenSidebar} title="Abrir menú" className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:text-white">
         <Menu className="h-5 w-5" />
       </button>
       <Brand compact />
-      <div className="hidden h-8 w-px shrink-0 bg-zinc-800 sm:block" />
+      <div className="hidden h-8 w-px shrink-0 bg-zinc-800 lg:block" />
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-lg font-bold text-white">{APP.greeting.replace(/\{nombre\}/g, firstName)}</h1>
-        <p className="hidden text-xs text-zinc-400 sm:block">{APP.subtitle}</p>
+        {/* En celular y tablet no cabe junto al interruptor Persona / Empresa. */}
+        <h1 className="hidden truncate text-lg font-bold text-white lg:block">{APP.greeting.replace(/\{nombre\}/g, firstName)}</h1>
+        <p className="hidden truncate text-xs text-zinc-400 lg:block">{APP.subtitle}</p>
       </div>
 
       {search}
       {extra}
 
       {onOpenCalculator && (
-        <button onClick={onOpenCalculator} title="Calculadora" className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5 text-zinc-400 hover:text-white">
+        <button onClick={onOpenCalculator} title="Calculadora" className="shrink-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5 text-zinc-400 hover:text-white">
           <Calculator className="h-4.5 w-4.5" />
         </button>
       )}
@@ -67,7 +68,7 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
         onClick={onOpenNotifications}
         disabled={!onOpenNotifications}
         title={unreadCount ? `${unreadCount} sin leer` : 'Sin notificaciones nuevas'}
-        className="relative rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5 text-zinc-400 hover:text-white disabled:hover:text-zinc-400"
+        className="relative shrink-0 rounded-xl border border-zinc-800 bg-zinc-900/60 p-2.5 text-zinc-400 hover:text-white disabled:hover:text-zinc-400"
       >
         <Bell className="h-4.5 w-4.5" />
         {unreadCount > 0 && (
@@ -77,14 +78,14 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
         )}
       </button>
 
-      <div className="relative">
-        <button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 py-1.5 pl-1.5 pr-2.5 hover:border-zinc-700">
+      <div className="relative shrink-0">
+        <button onClick={() => setOpen(!open)} className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-1 hover:border-zinc-700 sm:py-1.5 sm:pl-1.5 sm:pr-2.5" aria-label="Tu cuenta">
           <UserAvatar name={displayName} url={avatarUrl} />
-          <div className="hidden text-left sm:block">
+          <div className="hidden text-left lg:block">
             <div className="text-xs font-semibold text-white">{displayName}</div>
             <div className="text-[10px] text-zinc-500">{APP.name}</div>
           </div>
-          <ChevronDown className={`h-3.5 w-3.5 text-zinc-500 transition-transform ${open ? 'rotate-180' : ''}`} />
+          <ChevronDown className={`hidden h-3.5 w-3.5 text-zinc-500 sm:block transition-transform ${open ? 'rotate-180' : ''}`} />
         </button>
         {open && (
           <>

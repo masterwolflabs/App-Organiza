@@ -58,7 +58,7 @@ export const DayPanel: React.FC = () => {
         </select>
         <button type="button" disabled={!list.length} onClick={() => setFixing(true)} className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-sm font-semibold text-[#fff] hover:bg-sky-500 disabled:opacity-40"><Shuffle className="h-4 w-4" /> Reorganizar mi día</button>
       </div>
-      {next && <p className="mt-3 flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2 text-sm text-sky-100 ring-1 ring-sky-400/20"><Clock className="h-4 w-4 shrink-0" /> Próxima actividad: <b className="font-semibold">{next.title}</b>. Comienza en {inWords(at(next) - nowMin)}.</p>}
+      {next && <p className="mt-3 flex items-center gap-2 rounded-xl bg-sky-500/10 px-3 py-2 text-sm text-sky-100 ring-1 ring-sky-400/20"><Clock className="h-4 w-4 shrink-0" /> <span>Próxima actividad: <b className="font-semibold">{next.title}</b>. Comienza en {inWords(at(next) - nowMin)}.</span></p>}
       {!list.length ? (
         <p className="mt-3 text-sm text-zinc-400">{schedule ? 'Este horario no tiene actividades hoy.' : 'Hoy no tienes un horario asignado.'}</p>
       ) : (
