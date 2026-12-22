@@ -5,7 +5,7 @@ import { admin } from '@/lib/server/admin';
  * iPhone o del Mac. La dirección es privada (un token largo) y solo se lee.
  */
 const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d+/, '');
-const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 export async function GET(_: Request, { params }: { params: Promise<{ token: string }> }) {
   const token = (await params).token.replace(/\.ics$/, '');
