@@ -5,6 +5,7 @@
  * dispositivos. Se registran en `sounds.ts` y salen arriba en la lista.
  */
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 import { getSound, setCustomSounds, setSound, setTeamSounds, type SoundKind } from '@/components/organiza/sounds';
 
 const BUCKET = 'organiza-sounds';
@@ -108,7 +109,7 @@ export async function renameCustomSound(soundId: string, name: string) {
   const r = customRow(soundId);
   const n = name.trim().slice(0, 60);
   if (!r || !n) return;
-  await supabase.from('organiza_custom_sounds').update({ name: n }).eq('id', r.id);
+  saved('organiza_custom_sounds', (await supabase.from('organiza_custom_sounds').update({ name: n }).eq('id', r.id)).error);
   await loadCustomSounds(true);
 }
 
@@ -116,8 +117,9 @@ export async function renameCustomSound(soundId: string, name: string) {
 export async function deleteCustomSound(soundId: string) {
   const r = customRow(soundId);
   if (!r) return;
+  // Primero la fila: si falla, el sonido sigue entero.
+  if (!saved('organiza_custom_sounds', (await supabase.from('organiza_custom_sounds').delete().eq('id', r.id)).error)) return;
   await supabase.storage.from(BUCKET).remove([r.path]);
-  await supabase.from('organiza_custom_sounds').delete().eq('id', r.id);
   if (getSound(r.kind) === soundId) setSound(r.kind, '');
   await loadCustomSounds(true);
 }

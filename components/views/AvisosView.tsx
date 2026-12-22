@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Bell, Check, Volume2, X } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 import { addDays, expand, fmtTime, startOfDay, type CalEvent } from '@/components/calendar/model';
 import { useSpace } from '@/components/organiza/space';
 import { playSound, SOUNDS, useAvisos, type Prefs } from '@/components/organiza/useAvisos';
@@ -110,8 +111,11 @@ const Availability: React.FC = () => {
   const toggle = async (id: string) => {
     const on = allowed.includes(id);
     setAllowed((l) => (on ? l.filter((x) => x !== id) : [...l, id]));
-    if (on) await supabase.from('organiza_availability').delete().eq('owner_id', userId ?? '').eq('viewer_id', id);
-    else await supabase.from('organiza_availability').insert({ owner_id: userId, viewer_id: id });
+    const { error } = on
+      ? await supabase.from('organiza_availability').delete().eq('owner_id', userId ?? '').eq('viewer_id', id)
+      : await supabase.from('organiza_availability').insert({ owner_id: userId, viewer_id: id });
+    // Es un permiso: si no quedó, el interruptor vuelve a decir la verdad.
+    if (!saved('organiza_availability', error)) setAllowed((l) => (on ? [...l, id] : l.filter((x) => x !== id)));
   };
   const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
   const occ = expand(busy, today, addDays(today, 7));

@@ -128,12 +128,17 @@ export function useNutrition() {
   const db = useDb();
   const { space } = useSpace();
   const [goals, setGoals] = useState<Goals>({});
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    db.select<{ goals: Goals }>('organiza_nutrition', { space }).then((r) => setGoals(r[0]?.goals ?? {}));
+    setReady(false);
+    db.select<{ goals: Goals }>('organiza_nutrition', { space }).then((r) => {
+      setGoals(r[0]?.goals ?? {});
+      setReady(true);
+    });
   }, [db, space]);
   const save = useCallback(async (g: Goals) => {
     setGoals(g);
     await db.upsert('organiza_nutrition', { space, goals: g }, 'owner_id,space');
   }, [db, space]);
-  return { goals, save };
+  return { goals, ready, save };
 }

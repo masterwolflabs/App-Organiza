@@ -15,10 +15,15 @@ export type Db = {
 
 /** Se emite cuando algo no se pudo guardar (lo muestra `SaveAlert`). */
 export const SAVE_FAILED = 'organiza:save-failed';
+/** Una lectura no responde y se está reintentando / ya respondió. */
+export const LOAD_FAILED = 'organiza:load-failed';
+export const LOAD_OK = 'organiza:load-ok';
+/** ¿Es un corte pasajero (red, servidor, sesión renovándose)? Una tabla que falta o un permiso no lo son. */
+export const isCut = (status: number) => status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 // Estos registros tienen su propia cola: si no hay internet quedan en el equipo y suben después (no se pierden).
 const QUEUED = new Set(['organiza_activities', 'organiza_readiness', 'organiza_workout_logs']);
 /** Revisa un guardado: true si quedó; si no, avisa. */
-const saved = (table: string, error: { message: string } | null, queued = false) => {
+export const saved = (table: string, error: { message: string } | null, queued = false) => {
   if (!error) return true;
   console.error(`No se guardó en ${table}:`, error.message);
   if (typeof window !== 'undefined' && !queued) window.dispatchEvent(new Event(SAVE_FAILED));
@@ -27,8 +32,18 @@ const saved = (table: string, error: { message: string } | null, queued = false)
 
 export const supabaseDb: Db = {
   select: async <T,>(table: string, match: Row = {}) => {
-    const { data } = await supabase.from(table).select('*').match(match);
-    return (data ?? []) as T[];
+    // «No pude leer» no es lo mismo que «no hay nada»: si se tomara como vacío, el próximo guardado pisaría lo bueno.
+    // Por eso un corte se reintenta hasta que responda (lo que tiene cola propia sigue de largo).
+    for (let n = 0; ; n++) {
+      const { data, error, status } = await supabase.from(table).select('*').match(match);
+      if (!error) {
+        if (n > 0) window.dispatchEvent(new Event(LOAD_OK));
+        return (data ?? []) as T[];
+      }
+      if (QUEUED.has(table) || typeof window === 'undefined' || !isCut(status)) return [];
+      if (n === 0) window.dispatchEvent(new Event(LOAD_FAILED)); // supabase-js ya reintentó unos segundos
+      await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** n, 15_000)));
+    }
   },
   insert: async <T,>(table: string, rows: Row | Row[]) => {
     const { data, error } = await supabase.from(table).insert(rows).select();

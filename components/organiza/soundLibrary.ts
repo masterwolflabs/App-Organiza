@@ -5,6 +5,7 @@
  * navegador. Pieza pensada para copiarse tal cual a la plantilla cuando otras apps tengan sonidos.
  */
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 
 type Lib = { hidden: string[]; uses: Record<string, number> };
 const LOCAL = 'organiza-sound-library';
@@ -13,6 +14,8 @@ let inited = false;
 // Cambios hechos antes de que llegue la lista de la cuenta: se suman a ella, no se pierden.
 let early: Lib | null = null;
 let fetching = false;
+// Si no se pudo leer la lista de la cuenta, no se escribe encima: el cambio queda en este dispositivo.
+let readOk = false;
 let owner: string | null = null;
 let loaded: Promise<void> | null = null;
 let saving: ReturnType<typeof setTimeout> | undefined;
@@ -50,6 +53,7 @@ export function loadSoundLibrary(userId: string | null | undefined): Promise<voi
     fetching = true;
     const { data, error } = await supabase.from('organiza_sound_library').select('hidden, uses').maybeSingle();
     fetching = false;
+    readOk = !error;
     if (!error && data) {
       const server: Lib = { hidden: data.hidden ?? [], uses: (data.uses as Record<string, number>) ?? {} };
       const e = early as Lib | null;
@@ -83,7 +87,7 @@ function save() {
   const who = owner;
   // Junta varios cambios seguidos en una sola escritura, y nunca antes de leer la de la cuenta.
   saving = setTimeout(() => {
-    void (loaded ?? Promise.resolve()).then(() => supabase.from('organiza_sound_library').upsert({ owner_id: who, hidden: lib.hidden, uses: lib.uses, updated_at: new Date().toISOString() }));
+    void (loaded ?? Promise.resolve()).then(async () => readOk && saved('organiza_sound_library', (await supabase.from('organiza_sound_library').upsert({ owner_id: who, hidden: lib.hidden, uses: lib.uses, updated_at: new Date().toISOString() })).error));
   }, 800);
 }
 

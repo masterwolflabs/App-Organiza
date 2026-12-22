@@ -467,7 +467,7 @@ export function EventEditor({ draft, lockApp, areas = [], dir, userId, isMw, rea
               <button type="button" onClick={() => bridge.openLinkedNote!('task', `evento:${draft.id}`, draft.title ?? 'Evento', 'Calendario', undefined, 'Calendario', { html: EVENT_PLAN })} className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80 hover:bg-white/10">Planificar: notas, checklist y archivos</button>
             )}
             {readOnly && draft.owner_id !== userId && (['aceptada', 'rechazada'] as const).map((s) => (
-              <button key={s} type="button" onClick={async () => { await supabase.from('organiza_invites').update({ status: s, responded_at: new Date().toISOString() }).eq('event_id', draft.id!).eq('user_id', userId ?? ''); onClose(); }} className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80 hover:bg-white/10">{s === 'aceptada' ? 'Aceptar' : 'Rechazar'}</button>
+              <button key={s} type="button" onClick={async () => { const { error: failed } = await supabase.from('organiza_invites').update({ status: s, responded_at: new Date().toISOString() }).eq('event_id', draft.id!).eq('user_id', userId ?? ''); if (failed) setError('No se guardó tu respuesta. Inténtalo de nuevo.'); else onClose(); }} className="rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/80 hover:bg-white/10">{s === 'aceptada' ? 'Aceptar' : 'Rechazar'}</button>
             ))}
           </div>
         )}

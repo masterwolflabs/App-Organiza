@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
 import { addDays, AREA_INFO, minutesOf, MONTHS, sameDay, startOfDay, startOfWeek, type Occurrence } from './model';
 
@@ -82,7 +83,7 @@ export function useOrganiza() {
       ? supabase.from('organiza_areas').update(rest).eq('id', id).select().single()
       : supabase.from('organiza_areas').insert({ space, ...rest }).select().single();
     const { data, error } = await q;
-    if (error) return false;
+    if (!saved('organiza_areas', error)) return false;
     setAreas((list) => {
       const next = id ? list.map((a) => (a.id === id ? (data as Area) : a)) : [...list, data as Area];
       publishAreas(next);
@@ -93,7 +94,7 @@ export function useOrganiza() {
 
   const removeArea = useCallback(async (id: string) => {
     const { error } = await supabase.from('organiza_areas').delete().eq('id', id);
-    if (error) return;
+    if (!saved('organiza_areas', error)) return;
     setAreas((list) => {
       const next = list.filter((a) => a.id !== id);
       publishAreas(next);
@@ -115,7 +116,7 @@ export function useOrganiza() {
   /** Archiva: los eventos que ya nacieron de la meta se quedan en el calendario. */
   const removeGoal = useCallback(async (id: string) => {
     const { error } = await supabase.from('organiza_goals').update({ archived_at: new Date().toISOString() }).eq('id', id);
-    if (!error) setGoals((list) => list.filter((g) => g.id !== id));
+    if (saved('organiza_goals', error)) setGoals((list) => list.filter((g) => g.id !== id));
   }, []);
 
   return { areas, goals, status, saveArea, removeArea, saveGoal, removeGoal };

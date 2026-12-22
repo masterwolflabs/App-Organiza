@@ -1,7 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
 
 export type Notice = { id: string; kind: string; title: string; body: string; link: string | null; read_at: string | null; created_at: string };
@@ -38,6 +39,7 @@ export function useAvisos() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [invites, setInvites] = useState<Invite[]>([]);
   const [prefs, setPrefsState] = useState<Prefs>(DEFAULT_PREFS);
+  const prefsRead = useRef(false);
 
   const load = useCallback(async () => {
     if (!userId) return;
@@ -60,6 +62,7 @@ export function useAvisos() {
       const e = evs.find((x) => x.id === r.event_id);
       return e ? [{ event_id: r.event_id, status: r.status, title: e.title, starts_at: e.starts_at, who: people.find((x) => x.id === r.invited_by)?.displayName ?? 'Alguien' }] : [];
     }));
+    prefsRead.current = !p.error;
     if (p.data) setPrefsState(p.data as Prefs);
   }, [userId]);
   useEffect(() => {
@@ -68,8 +71,9 @@ export function useAvisos() {
 
   const answer = useCallback(async (eventId: string, status: 'aceptada' | 'rechazada') => {
     setInvites((l) => l.filter((x) => x.event_id !== eventId));
-    await supabase.from('organiza_invites').update({ status, responded_at: new Date().toISOString() }).eq('event_id', eventId).eq('user_id', userId ?? '');
-  }, [userId]);
+    const { error } = await supabase.from('organiza_invites').update({ status, responded_at: new Date().toISOString() }).eq('event_id', eventId).eq('user_id', userId ?? '');
+    if (!saved('organiza_invites', error)) void load(); // la invitación vuelve a la lista
+  }, [userId, load]);
   const readAll = useCallback(async () => {
     const at = new Date().toISOString();
     setNotices((l) => l.map((n) => ({ ...n, read_at: n.read_at ?? at })));
@@ -78,7 +82,7 @@ export function useAvisos() {
   const setPrefs = useCallback(async (p: Partial<Prefs>) => {
     const next = { ...prefs, ...p };
     setPrefsState(next);
-    await supabase.from('organiza_prefs').upsert({ ...next, owner_id: userId, updated_at: new Date().toISOString() });
+    saved('organiza_prefs', (await supabase.from('organiza_prefs').upsert({ ...(prefsRead.current ? next : p), owner_id: userId, updated_at: new Date().toISOString() })).error);
   }, [prefs, userId]);
 
   return { notices, invites, prefs, setPrefs, answer, readAll, reload: load };

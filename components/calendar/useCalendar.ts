@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
 import { toDateInput, type CalEvent, type Occurrence } from './model';
 
@@ -102,7 +103,7 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
         // Optimistic: the grid moves at once; the reload fixes anything off.
         setEvents((list) => list.map((e) => (e.id === id ? { ...e, ...rest } : e)));
         const { data, error } = await supabase.from('calendar_events').update(rest).eq('id', id).select().single();
-        if (error) { load(); return null; }
+        if (!saved('calendar_events', error)) { load(); return null; }
         setEvents((list) => list.map((e) => (e.id === id ? (data as CalEvent) : e)));
         return data as CalEvent;
       }
@@ -118,7 +119,7 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
   const remove = useCallback(async (id: string) => {
     setEvents((list) => list.filter((e) => e.id !== id));
     const { error } = await supabase.from('calendar_events').delete().eq('id', id);
-    if (error) load();
+    if (!saved('calendar_events', error)) load();
     return !error;
   }, [load]);
 

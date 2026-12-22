@@ -2,6 +2,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { saved, supabaseDb } from '@/components/organiza/db';
 import { cityOfTz, forecast, type Forecast, type Place } from '@/utils/weather';
 
 /**
@@ -25,7 +26,7 @@ let userId: string | null = null;
 async function savePrefs(prefs: WeatherPrefs) {
   set({ prefs });
   if (!userId) return;
-  await supabase.from('organiza_prefs').upsert({ owner_id: userId, weather: prefs, updated_at: new Date().toISOString() });
+  saved('organiza_prefs', (await supabase.from('organiza_prefs').upsert({ owner_id: userId, weather: prefs, updated_at: new Date().toISOString() })).error);
 }
 
 const gps = () =>
@@ -66,7 +67,8 @@ function start() {
     const { data } = await supabase.auth.getUser();
     userId = data.user?.id ?? null;
     if (userId) {
-      const { data: row } = await supabase.from('organiza_prefs').select('weather').eq('owner_id', userId).maybeSingle();
+      // Con reintento: `refresh` guarda la ubicación, y con una lectura fallida borraría tus ciudades.
+      const [row] = await supabaseDb.select<{ weather?: Partial<WeatherPrefs> | null }>('organiza_prefs', { owner_id: userId });
       const w = (row?.weather ?? {}) as Partial<WeatherPrefs>;
       set({ prefs: { cities: w.cities ?? [], fallback: w.fallback ?? null, geo: w.geo ?? null } });
     }

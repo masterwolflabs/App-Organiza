@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { APP } from '@/app.config';
+import { BodyPortal } from '@/components/ui/BodyPortal';
 
 /**
  * Where the Notion-like views of the Empresa tables live (Emanuel,
@@ -17,6 +18,9 @@ const Ctx = createContext<Store | null>(null);
 
 const lsKey = (scope: string, key: string) => `mw-views:${APP.slug}:${scope}:${key}`;
 
+/** The table isn't there yet (migration not run): stay local, quietly. Any other error is told to the user. */
+const missingTable = (code?: string) => code === '42P01' || code === 'PGRST205';
+
 export const TableViewsProvider: React.FC<{ scope: string; children: React.ReactNode }> = ({ scope, children }) => {
   const [rows, setRows] = useState<Record<string, unknown>>({});
   // Latest values, also between renders: two writes in a row (a relation and its mirror,
@@ -25,6 +29,7 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
   latest.current = rows;
   const [ready, setReady] = useState(false);
   const dbOk = useRef(true);
+  const [warning, setWarning] = useState<string | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   useEffect(() => {
@@ -33,7 +38,9 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
     (async () => {
       const { data, error } = await supabase.from('app_table_views').select('table_key, data').eq('app', APP.slug).eq('owner_scope', scope);
       if (!alive) return;
-      if (error) dbOk.current = false;
+      // Without what's saved we don't write (it could replace it with less).
+      dbOk.current = !error;
+      setWarning(error && !missingTable(error.code) ? 'No se pudo cargar lo guardado: lo que cambies ahora no quedará. Recarga la página.' : null);
       const next: Record<string, unknown> = {};
       for (const r of (data ?? []) as { table_key: string; data: unknown }[]) next[r.table_key] = r.data;
       latest.current = next;
@@ -73,14 +80,29 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
         const { error } = await supabase
           .from('app_table_views')
           .upsert({ app: APP.slug, owner_scope: scope, table_key: key, data: value, updated_at: new Date().toISOString() }, { onConflict: 'app,owner_scope,table_key' });
-        if (error) dbOk.current = false;
+        if (error) {
+          if (missingTable(error.code)) dbOk.current = false;
+          else setWarning('No se guardó tu último cambio. Revisa tu internet y hazlo de nuevo.');
+        } else if (dbOk.current) setWarning(null);
       }, 600);
     },
     [scope],
   );
 
   const value = useMemo(() => ({ scope, ready, get, set }), [scope, ready, get, set]);
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      {children}
+      {warning && (
+        <BodyPortal lockScroll={false}>
+          <div role="alert" className="theme-fixed fixed left-1/2 bottom-24 z-[200] flex w-[min(92vw,26rem)] -translate-x-1/2 items-start gap-3 rounded-xl border border-rose-500/40 bg-[#1a0d12] px-4 py-3 text-sm text-rose-100 shadow-2xl">
+            <span className="flex-1">{warning}</span>
+            <button type="button" onClick={() => setWarning(null)} className="text-rose-300 hover:text-white" aria-label="Cerrar aviso">✕</button>
+          </div>
+        </BodyPortal>
+      )}
+    </Ctx.Provider>
+  );
 };
 
 export const useTableViewsStore = () => useContext(Ctx);
