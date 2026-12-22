@@ -453,10 +453,11 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     loadClients();
   }, [loadClients]);
   const cap = (r: string) => r.charAt(0).toUpperCase() + r.slice(1);
+  const CHATGPT = 'ChatGPT Master Wolf'; // trabaja por el conector de la nube (docs/CONECTOR-IA.md allá)
   const entities: Entity[] = [
     ...staff.map((x) => ({ id: x.name, name: x.name, avatar_url: x.avatar_url ?? photos[nameKey(x.name)] ?? null, sub: x.roles.map(cap).join(' · ') || null, verified: !!x.user_id && verified.has(x.user_id) })),
-    ...(labs ? [{ id: 'Claude', name: 'Claude', avatar_url: '/people/claude.svg', sub: 'Asistente IA' }] : []),
-    ...people.filter((n) => n !== 'Claude' && !staff.some((x) => nameKey(x.name) === nameKey(n))).map((n) => ({ id: n, name: n, avatar_url: photos[nameKey(n)] ?? null, sub: null })),
+    ...(labs ? [{ id: 'Claude', name: 'Claude', avatar_url: '/people/claude.svg', sub: 'Asistente IA' }, { id: CHATGPT, name: CHATGPT, avatar_url: '/people/chatgpt.svg', sub: 'Asistente IA · clientes' }] : []),
+    ...people.filter((n) => n !== 'Claude' && n !== CHATGPT && !staff.some((x) => nameKey(x.name) === nameKey(n))).map((n) => ({ id: n, name: n, avatar_url: photos[nameKey(n)] ?? null, sub: null })),
   ];
   // "+ Nuevo ejecutor" = a new person in Recursos humanos (like "+ Nuevo closer").
   const createPerson = async (name: string) => {
