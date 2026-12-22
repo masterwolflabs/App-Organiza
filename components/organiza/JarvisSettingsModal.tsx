@@ -1,5 +1,6 @@
 'use client';
 
+import { saved } from '@/components/organiza/db';
 import React, { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
@@ -30,7 +31,7 @@ export const JarvisSettingsModal: React.FC<{ onClose: () => void }> = ({ onClose
   const forget = async (m: Mem) => {
     if (!(await confirm({ title: '¿Jarvis olvida esto?', message: m.content, confirmLabel: 'Olvidar', tone: 'danger' }))) return;
     const { error } = await supabase.from('ai_memory').delete().eq('id', m.id);
-    if (!error) setMem((l) => (l ?? []).filter((x) => x.id !== m.id));
+    if (saved('ai_memory', error)) setMem((l) => (l ?? []).filter((x) => x.id !== m.id));
   };
 
   const chip = (on: boolean) => `rounded-xl px-3 py-2 text-left text-sm ring-1 ${on ? 'bg-fuchsia-600/25 text-white ring-fuchsia-400/50' : 'text-zinc-300 ring-white/10 hover:bg-white/[0.05]'}`;

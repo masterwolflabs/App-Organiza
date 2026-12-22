@@ -1,5 +1,6 @@
 'use client';
 
+import { saved } from '@/components/organiza/db';
 import React, { useCallback, useEffect, useState } from 'react';
 import { BadgeCheck, Loader2, Sparkles } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
@@ -134,7 +135,8 @@ export const PersonInvites: React.FC<{ userId: string }> = ({ userId }) => {
   const setAuto = async (auto: boolean) => {
     if (!askAuto) return;
     setBusy('auto');
-    await supabase.from('mw_invite_prefs').upsert({ user_id: userId, owner_scope: askAuto.owner_scope, auto, updated_at: new Date().toISOString() });
+    const { error } = await supabase.from('mw_invite_prefs').upsert({ user_id: userId, owner_scope: askAuto.owner_scope, auto, updated_at: new Date().toISOString() });
+    saved('mw_invite_prefs', error);
     setBusy(null);
     setAskAuto(null);
   };

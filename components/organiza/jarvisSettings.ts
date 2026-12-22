@@ -1,5 +1,6 @@
 'use client';
 
+import { saved } from '@/components/organiza/db';
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { APP } from '@/app.config';
@@ -80,7 +81,8 @@ export function useJarvisSettings() {
     try {
       localStorage.setItem(KEY(uid), JSON.stringify(next));
     } catch {}
-    await supabase.from('jarvis_settings').upsert({ owner_id: uid, app: APP.slug, ...next, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,app' });
+    const { error } = await supabase.from('jarvis_settings').upsert({ owner_id: uid, app: APP.slug, ...next, updated_at: new Date().toISOString() }, { onConflict: 'owner_id,app' });
+    saved('jarvis_settings', error);
   }, [s, uid]);
 
   return { settings: s, ready, uid, save };
