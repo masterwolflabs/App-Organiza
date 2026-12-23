@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useMemo } from 'react';
+import { readPages } from '@/components/organiza/readPages';
 import { supabase } from '@/lib/supabaseClient';
 
 /** Acceso a datos de Organiza: Supabase en la app y memoria en las pruebas. */
@@ -35,10 +36,10 @@ export const supabaseDb: Db = {
     // «No pude leer» no es lo mismo que «no hay nada»: si se tomara como vacío, el próximo guardado pisaría lo bueno.
     // Por eso un corte se reintenta hasta que responda (lo que tiene cola propia sigue de largo).
     for (let n = 0; ; n++) {
-      const { data, error, status } = await supabase.from(table).select('*').match(match);
+      const { data, error, status } = await readPages(table, match);
       if (!error) {
         if (n > 0) window.dispatchEvent(new Event(LOAD_OK));
-        return (data ?? []) as T[];
+        return data as T[];
       }
       if (QUEUED.has(table) || typeof window === 'undefined' || !isCut(status)) return [];
       if (n === 0) window.dispatchEvent(new Event(LOAD_FAILED)); // supabase-js ya reintentó unos segundos
