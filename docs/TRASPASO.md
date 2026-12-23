@@ -279,6 +279,11 @@ Evolución de la IA existente (no es otro agente). Cerebro = la nube (`App-Maste
 - Textos nuevos: cada sección del panel de un bloque (`PanelSection.help` → título del `Box`): ¿Lo hiciste hoy?, Cuándo, Importancia, Categoría, Aviso y sonido, Modo focus, Descripción y nota, Dentro de esta tarea; y cada opción de Importancia (No negociable / Modificable / Flexible) y de Aviso (Sin aviso / Notificación / Alarma).
 - Probado: el gesto (muestra la ayuda, no hace clic) con una página de prueba. Falta: textos del resto de pantallas, app por app, y publicarlo juntos.
 
+## 🤝 La Daily entre varios a la vez (Daily vigia-daily-dos-a-la-vez, 2026-12-23)
+- Antes cada cambio subía la Daily completa como la tenía esa pestaña (hasta 15 s atrasada) y borraba lo que otro había cambiado. Ahora `components/daily/saveDoc.ts` lee lo último, le aplica solo lo que cambió esta pantalla (`utils/sinPisar.ts`, campo por campo dentro de cada tarea) y guarda solo si nadie guardó en el medio (`updated_at`, igual que `scripts/daily.py`); si alguien guardó, lee de nuevo.
+- Sin internet el cambio sigue en pantalla y se reintenta solo cada 15 s; al cerrar la página con algo sin guardar, el navegador pregunta.
+- `utils/sinPisar.ts` es el mismo archivo de Contenido y Project. Prueba: `node --experimental-strip-types --import ./scripts/ts-ext.mjs scripts/test-daily-guardar.mts`.
+
 ## 🔁 Tareas que se repiten en la Daily (Daily tareas-recurrentes-semanales, 2026-12-22)
 - Antes de esto ya se repetían los eventos del Calendario, el Horario y los hábitos; la Daily no. Lo que se repite se marca, no se anota de nuevo.
 - `DailyTask.repeat` = dia · semana · quincena · mes, a partir de `due` (`repeatDay` guarda el 31 en los meses cortos). Se elige en la página de la tarea («Se repite») o con clic derecho → «Repetir cada semana». Marca 🔁 junto al nombre y en el Tablero.
