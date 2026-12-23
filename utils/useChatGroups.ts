@@ -298,8 +298,15 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
     return !error;
   };
 
+  /** Avisa que algo del grupo no se hizo y vuelve a leer cómo quedó, sin esperar (con un corte, la lectura reintenta). */
+  const failed = (what: string) => {
+    window.alert(`${what} Revisa tu conexión e inténtalo de nuevo.`);
+    void load();
+  };
+
   const removeMember = async (conversationId: string, userId: string) => {
-    await supabase.from('chat_group_members').delete().eq('group_id', idOf(conversationId)).eq('user_id', userId);
+    const { error } = await supabase.from('chat_group_members').delete().eq('group_id', idOf(conversationId)).eq('user_id', userId);
+    if (error) return failed('No se pudo sacar a esta persona del grupo.');
     await load();
   };
 
@@ -310,11 +317,14 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
     if (isAdmin(conversationId)) {
       const paths = messages.filter((m) => m.group_id === gid && m.audio_path).map((m) => m.audio_path as string);
       const files = messages.filter((m) => m.group_id === gid && m.attachment).map((m) => (m.attachment as SupportAttachment).path);
-      await supabase.from('chat_groups').delete().eq('id', gid);
+      // Los archivos se borran solo si el grupo de verdad se borró: no se pueden recuperar.
+      const { data: gone, error } = await supabase.from('chat_groups').delete().eq('id', gid).select('id');
+      if (error || !gone?.length) return failed('No se pudo borrar el grupo. Sus mensajes y archivos siguen ahí.');
       if (paths.length) await supabase.storage.from(AUDIO_BUCKET).remove(paths).catch(() => {});
       if (files.length) await supabase.storage.from(FILES_BUCKET).remove(files).catch(() => {});
     } else {
-      await supabase.from('chat_group_members').delete().eq('group_id', gid).eq('user_id', me);
+      const { error } = await supabase.from('chat_group_members').delete().eq('group_id', gid).eq('user_id', me);
+      if (error) return failed('No se pudo salir del grupo.');
     }
     await load();
   };
