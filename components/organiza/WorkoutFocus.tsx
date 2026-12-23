@@ -11,6 +11,8 @@ import { VERSIONS } from '@/components/organiza/planData';
 import { usePlanCtx } from '@/components/organiza/planCtx';
 import { SafetyCheck, ACTION_LABEL } from '@/components/organiza/SafetyCheck';
 import { templateFor } from '@/components/organiza/trainerData';
+import { park, resumeKind } from '@/components/organiza/focusSession';
+import { dayISO } from '@/components/organiza/useDayStart';
 import dynamic from 'next/dynamic';
 
 // MOD 10: el entrenador 3D (three.js) se baja solo al tocar «Cómo se hace».
@@ -41,6 +43,8 @@ type Session = {
   startedAt: number;
   pausedMs: number;
   pausedAt: number | null;
+  /** Último cambio: sirve para no sumar las horas en que lo dejaste a medias. */
+  touchedAt?: number;
   current: number;
   sets: Record<string, FSet[]>;
   rest: Rest | null;
@@ -90,16 +94,21 @@ function freshSets(r: Routine, api: WorkoutApi, version: Version = 'completa'): 
   );
 }
 
-function loadSession(r: Routine, version: Version, api: WorkoutApi): { s: Session; resumed: boolean } {
+const newSession = (r: Routine, version: Version, api: WorkoutApi): Session => ({ routineId: r.id, version, day: dayISO(), startedAt: Date.now(), pausedMs: 0, pausedAt: null, touchedAt: Date.now(), current: 0, sets: freshSets(r, api, version), rest: null });
+
+/** `old`: quedó a medias otro día y tiene series hechas; se pregunta antes de tocarlo. */
+function loadSession(r: Routine, version: Version, api: WorkoutApi): { s: Session; resumed: boolean; old: boolean } {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY(r.id)) ?? 'null') as Session | null;
-    if (saved && saved.day === isoDay() && saved.routineId === r.id) {
+    const kind = resumeKind(saved, r.id, dayISO(), Date.now());
+    if (saved && kind !== 'nuevo') {
       // Ejercicios agregados a la rutina después de empezar: también aparecen.
       const base = freshSets(r, api);
-      return { s: { ...saved, sets: { ...base, ...saved.sets } }, resumed: true };
+      const s = { ...saved, sets: { ...base, ...saved.sets } };
+      return kind === 'preguntar' ? { s: park(s, minutesFor(r, s.version)), resumed: false, old: true } : { s, resumed: true, old: false };
     }
   } catch {}
-  return { s: { routineId: r.id, version, day: isoDay(), startedAt: Date.now(), pausedMs: 0, pausedAt: null, current: 0, sets: freshSets(r, api, version), rest: null }, resumed: false };
+  return { s: newSession(r, version, api), resumed: false, old: false };
 }
 
 /* ── Controles ────────────────────────────────────────────────────────────────────── */
@@ -130,12 +139,13 @@ const Stepper: React.FC<{ value: number | null; step: number; unit: string; labe
 export const TrainMode: React.FC<{ r: Routine; version: Version; api: WorkoutApi; onClose: () => void; /** Lo que elegiste en «¿Cómo llegas?» (ej. menos series), visible todo el entreno. */ hint?: string; /** MOD 07: entreno de un experimento. */ experimentId?: string; onSaved?: (logId: string | null) => void }> = ({ r, version, api, onClose, hint, experimentId, onSaved }) => {
   const confirm = useConfirm();
   usePlanCtx();
-  const [{ s: initial, resumed }] = useState(() => loadSession(r, version, api));
+  const [{ s: initial, resumed, old }] = useState(() => loadSession(r, version, api));
   const [s, setS] = useState<Session>(initial);
   const [now, setNow] = useState(Date.now());
   const [editing, setEditing] = useState<number | null>(null);
   const [music, setMusic] = useState(false);
   const [finish, setFinish] = useState(false);
+  const [askOld, setAskOld] = useState(old);
   const [tipHidden, setTipHidden] = useState(false);
   const [notice, setNotice] = useState(resumed ? 'Retomaste tu entreno donde lo dejaste.' : '');
   const rang = useRef(false);
@@ -143,7 +153,7 @@ export const TrainMode: React.FC<{ r: Routine; version: Version; api: WorkoutApi
   // Guardado instantáneo en el equipo (funciona sin conexión).
   const update = useCallback((f: (x: Session) => Session) => {
     setS((x) => {
-      const n = f(x);
+      const n = { ...f(x), touchedAt: Date.now() };
       try {
         localStorage.setItem(KEY(r.id), JSON.stringify(n));
       } catch {}
@@ -514,6 +524,21 @@ export const TrainMode: React.FC<{ r: Routine; version: Version; api: WorkoutApi
         {coach && tpl && e && <TrainerView t={tpl} exercise={e.name} onClose={() => setCoach(false)} />}
         {safety && <SafetyCheck exercise={e?.name ?? null} variants={variants} onAction={onSafety} onCaution={saveCaution} cautionWhat={cautionWhat} onClose={(lvl) => closeSafety(lvl !== 'alarma')} />}
 
+        {askOld && (
+          <OldSession
+            day={s.day}
+            done={workDone}
+            onSave={() => { setAskOld(false); setFinish(true); }}
+            onResume={s.alarm ? undefined : () => { setAskOld(false); togglePause(); }}
+            onFresh={async () => {
+              if (!(await confirm({ title: '¿Borrar el entreno que quedó a medias?', message: 'Lo que anotaste ese día no queda en tu historial.', confirmLabel: 'Empezar de nuevo', tone: 'danger' }))) return;
+              update(() => newSession(r, version, api));
+              setAskOld(false);
+            }}
+            onClose={exit}
+          />
+        )}
+
         {finish && (
           <Finish
             initialNote={(s.incidents ?? []).join('\n')}
@@ -525,7 +550,7 @@ export const TrainMode: React.FC<{ r: Routine; version: Version; api: WorkoutApi
             api={api}
             onCancel={() => setFinish(false)}
             onDiscard={async () => {
-              if (!(await confirm({ title: '¿Descartar este entreno?', message: 'Se borra lo anotado hoy y no se guarda en tu historial.', confirmLabel: 'Descartar', tone: 'danger' }))) return;
+              if (!(await confirm({ title: '¿Descartar este entreno?', message: 'Se borra lo anotado y no se guarda en tu historial.', confirmLabel: 'Descartar', tone: 'danger' }))) return;
               try {
                 localStorage.removeItem(KEY(r.id));
               } catch {}
@@ -545,6 +570,23 @@ export const TrainMode: React.FC<{ r: Routine; version: Version; api: WorkoutApi
     </BodyPortal>
   );
 };
+
+/* ── Quedó uno a medias otro día: se pregunta antes de tocarlo ────────────────────── */
+
+const OldSession: React.FC<{ day: string; done: number; onSave: () => void; /** Sin esto no se ofrece seguir (hubo una señal de alarma). */ onResume?: () => void; onFresh: () => void; onClose: () => void }> = ({ day, done, onSave, onResume, onFresh, onClose }) => (
+  <div className="fixed inset-0 z-[98] flex items-end justify-center bg-black/70 p-3 sm:items-center">
+    <div role="dialog" aria-modal="true" aria-label="Entreno sin terminar" className="w-full max-w-md space-y-3 rounded-3xl bg-[#14161b] p-5 ring-1 ring-white/10">
+      <div className="flex items-start gap-3">
+        <p className="flex-1 text-lg font-semibold text-white">🏋️ Quedó un entreno sin terminar</p>
+        <button type="button" onClick={onClose} aria-label="Cerrar" className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.08] hover:text-white"><X className="h-5 w-5" /></button>
+      </div>
+      <p className="text-sm text-zinc-300">Es del {new Date(`${day}T12:00:00`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })}{done ? `, con ${done} ${done === 1 ? 'serie hecha' : 'series hechas'}` : ''}. ¿Qué hacemos con él?</p>
+      <button type="button" onClick={onSave} className="w-full rounded-xl bg-emerald-500 py-3 text-sm font-bold text-[#09090b] hover:bg-emerald-400">Guardarlo en mi historial</button>
+      {onResume && <button type="button" onClick={onResume} className="w-full rounded-xl bg-white/[0.08] py-3 text-sm font-semibold text-white hover:bg-white/[0.14]">Seguir donde lo dejé</button>}
+      <button type="button" onClick={onFresh} className="w-full py-1 text-center text-xs font-semibold text-zinc-500 hover:text-rose-300">Empezar de nuevo</button>
+    </div>
+  </div>
+);
 
 /* ── Terminar: resumen, «¿cómo te fue?» y guardar ─────────────────────────────────── */
 
