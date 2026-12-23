@@ -8,6 +8,7 @@ import { NoteEditor } from '@/components/notes/NoteEditor';
 import { WolfLogo } from '@/components/shell/WolfLogo';
 import { Note } from '@/types/notes';
 import { NoteImageStore, noteToDraft } from '@/utils/notes';
+import { LINK_CUT, readLink } from '@/utils/readLink';
 import type { SharedLinkNote } from '@/utils/useNotes';
 import { Loader2, StickyNote } from 'lucide-react';
 
@@ -26,6 +27,7 @@ export default function SharedNotePage() {
   const [note, setNote] = useState<SharedLinkNote | null>(null);
   const [user, setUser] = useState<{ id: string; name: string } | null>(null);
   const [closed, setClosed] = useState(false);
+  const [cut, setCut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,13 +35,13 @@ export default function SharedNotePage() {
       const { data: sess } = await supabase.auth.getSession();
       const u = sess.session?.user;
       if (u && !cancelled) setUser({ id: u.id, name: (u.user_metadata?.displayName as string) || u.email || 'Tú' });
-      const { data, error } = await supabase.rpc('get_shared_note', { p_token: token });
+      const data = await readLink<SharedLinkNote>(() => supabase.rpc('get_shared_note', { p_token: token }), () => !cancelled, () => setCut(true));
       if (cancelled) return;
-      if (error || !data) {
+      if (!data) {
         setStatus('missing');
         return;
       }
-      setNote(data as SharedLinkNote);
+      setNote(data);
       setStatus('ready');
     })();
     return () => {
@@ -74,8 +76,9 @@ export default function SharedNotePage() {
 
   if (status === 'loading') {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#09090b]">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-[#09090b]">
         <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
+        {cut && <p role="status" className="text-xs text-zinc-400">{LINK_CUT}</p>}
       </div>
     );
   }
