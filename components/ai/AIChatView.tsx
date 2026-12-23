@@ -34,6 +34,7 @@ import {
   uploadAIFile,
 } from '@/lib/aiClient';
 import { AIConversationsStore } from '@/utils/useAIConversations';
+import { useWaitingConnection } from '@/utils/readAll';
 import { APP } from '@/app.config';
 import { AGENTS, agentById, engineById } from '@/utils/aiCatalog';
 import {
@@ -127,6 +128,8 @@ const IconBtn: React.FC<{ title: string; onClick: () => void; children: React.Re
   </button>
 );
 
+const CANT_OPEN = 'No se pudo abrir este chat. Inténtalo de nuevo.';
+
 /**
  * The IA chat screen — ChatGPT-style: sidebar with history, engine picker,
  * investment agents, markdown answers with copy/regenerate, edit & resend,
@@ -148,6 +151,9 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const offline = useWaitingConnection();
+  /** Número de la última conversación que se pidió abrir: una más nueva corta los reintentos de la anterior. */
+  const opening = useRef(0);
   const [error, setError] = useState('');
   const [engine, setEngine] = useState('auto');
   const [agent, setAgent] = useState('asistente');
@@ -198,19 +204,31 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
     if (initialMessages?.length && initialConversation?.id === conversationId) return;
     // Already showing it (e.g. it was just created by sending the first message).
     if (conversation?.id === conversationId) return;
-    let cancelled = false;
+    const n = ++opening.current;
+    const alive = () => n === opening.current;
     setLoadingHistory(true);
-    Promise.all([loadConversation(conversationId), loadMessages(conversationId)]).then(([c, m]) => {
-      if (cancelled) return;
+    Promise.all([loadConversation(conversationId, alive), loadMessages(conversationId, alive)]).then(([c, m]) => {
+      if (!alive()) return;
       setConversation(c);
-      setMessages(m);
+      setMessages(m ?? []);
+      if (!m) setError(CANT_OPEN);
       setLoadingHistory(false);
     });
     return () => {
-      cancelled = true;
+      if (!alive()) return; // ya se está abriendo otra: esa sigue
+      opening.current++;
+      setLoadingHistory(false);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
+
+  // Al salir de la pantalla no quedan reintentos andando.
+  useEffect(
+    () => () => {
+      opening.current++;
+    },
+    []
+  );
 
   const scrollToBottom = useCallback((smooth = false) => {
     const el = scrollRef.current;
@@ -264,6 +282,13 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
     const text = raw.trim();
     const attachments = opts.attachments ?? [...pending, ...extra];
     if ((!text && attachments.length === 0) || loading) return;
+    // Mientras no termina de abrir no se sabe a qué chat va: lo escrito queda en su lugar.
+    if (loadingHistory) {
+      setInput(text);
+      setPending(attachments.filter((a) => a.kind !== 'audio'));
+      setError('Este chat todavía se está abriendo. Envíalo en un momento.');
+      return;
+    }
     setError('');
     if (!opts.editMessageId) {
       setInput('');
@@ -408,6 +433,8 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
   };
 
   const newConversation = () => {
+    opening.current++;
+    setLoadingHistory(false);
     setConversation(null);
     setMessages([]);
     setError('');
@@ -424,9 +451,14 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
     onConversationChange(c);
     setEditing(null);
     setAnimatingId(null);
+    setError('');
+    const n = ++opening.current;
+    const alive = () => n === opening.current;
     setLoadingHistory(true);
-    loadMessages(c.id).then((m) => {
-      setMessages(m);
+    loadMessages(c.id, alive).then((m) => {
+      if (!alive()) return;
+      setMessages(m ?? []);
+      if (!m) setError(CANT_OPEN);
       setLoadingHistory(false);
       setAtBottom(true);
     });
@@ -603,8 +635,9 @@ export const AIChatView: React.FC<FinanceChatViewProps> = ({
 
         <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
           {loadingHistory ? (
-            <div className="flex h-full items-center justify-center">
+            <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
+              {offline && <p className="text-sm text-zinc-400">Sin conexión. Tu chat aparece solo cuando vuelva la señal.</p>}
             </div>
           ) : isEmpty ? (
             <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center px-4 py-8">

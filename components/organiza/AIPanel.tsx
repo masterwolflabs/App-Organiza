@@ -6,6 +6,7 @@ import { BodyPortal } from '@/components/ui/BodyPortal';
 import { ChatMarkdown } from '@/components/ai/ChatMarkdown';
 import { fetchAvailableEngines, loadMessages, sendAIMessage, type AIMessage } from '@/lib/aiClient';
 import { ENGINE_OPTIONS } from '@/utils/aiCatalog';
+import { useWaitingConnection } from '@/utils/readAll';
 import { toggleCommand, useJarvisSettings } from '@/components/organiza/jarvisSettings';
 import { JarvisSettingsModal } from '@/components/organiza/JarvisSettingsModal';
 import { useConfirm } from '@/components/ui/confirm';
@@ -38,6 +39,7 @@ export const AIPanel: React.FC<{ h: ReturnType<typeof useHorario>; cal: Pick<Ret
   const [error, setError] = useState('');
   const confirm = useConfirm();
   const end = useRef<HTMLDivElement>(null);
+  const offline = useWaitingConnection();
   const jarvis = useJarvisSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Motor (OpenAI o Claude): el mismo que se elige en la sección IA; solo los que la nube permite y tiene llave.
@@ -64,15 +66,25 @@ export const AIPanel: React.FC<{ h: ReturnType<typeof useHorario>; cal: Pick<Ret
   // Solo se carga el historial al abrir (o al cambiar de conversación desde fuera): cuando la conversación nace en
   // este panel, ya tenemos los mensajes y recargar borraría el resultado recién aplicado.
   const ownConv = useRef<string | null>(null);
+  const [opening, setOpening] = useState(false);
   useEffect(() => {
-    if (convId && convId !== ownConv.current)
-      loadMessages(convId)
-        .then((m) => {
-          const last = m.slice(-30);
-          setMessages(last);
-          setResults(Object.fromEntries(last.filter((x) => resultsOf(x).length).map((x) => [x.id, resultsOf(x)])));
-        })
-        .catch(() => {});
+    if (!convId || convId === ownConv.current) return;
+    let alive = true;
+    setOpening(true);
+    loadMessages(convId, () => alive).then((m) => {
+      if (!alive) return;
+      setOpening(false);
+      if (!m) return;
+      const last = m.slice(-30);
+      const ids = new Set(last.map((x) => x.id));
+      // Lo que se conversó mientras cargaba no se pierde.
+      setMessages((prev) => [...last, ...prev.filter((x) => !ids.has(x.id))]);
+      setResults((prev) => ({ ...Object.fromEntries(last.filter((x) => resultsOf(x).length).map((x) => [x.id, resultsOf(x)])), ...prev }));
+    });
+    return () => {
+      alive = false;
+      setOpening(false);
+    };
   }, [convId]);
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end', behavior: 'instant' as ScrollBehavior });
@@ -128,7 +140,7 @@ export const AIPanel: React.FC<{ h: ReturnType<typeof useHorario>; cal: Pick<Ret
         setConvId(id);
         writeJarvisConv(id);
       }
-      setMessages((m) => [...m.filter((x) => x.id !== temp.id), ...(res.userMessage ? [res.userMessage] : [temp]), res.assistantMessage]);
+      setMessages((m) => [...m.filter((x) => x.id !== temp.id && x.id !== res.userMessage?.id), ...(res.userMessage ? [res.userMessage] : [temp]), res.assistantMessage]);
       const actions = res.assistantMessage.metadata?.actions;
       const marks = marksFromActions(actions);
       if (marks) setMarks(marks);
@@ -169,7 +181,12 @@ export const AIPanel: React.FC<{ h: ReturnType<typeof useHorario>; cal: Pick<Ret
         </header>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-          {!messages.length && (
+          {opening && (
+            <p className="flex items-center gap-2 text-xs text-zinc-400">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {offline ? 'Sin conexión. Tu conversación aparece sola cuando vuelva la señal.' : 'Cargando tu conversación…'}
+            </p>
+          )}
+          {!messages.length && !opening && (
             <div className="space-y-2">
               <p className="text-sm text-zinc-300">Pídeme lo que quieras de tu horario o tu calendario. Por ejemplo:</p>
               {IDEAS.map((t) => (

@@ -2,6 +2,7 @@
 
 import { supabase } from '@/lib/supabaseClient';
 import { authFetch } from '@/lib/authFetch';
+import { readAll } from '@/utils/readAll';
 import { APP } from '@/app.config';
 import { setAppAgents } from '@/utils/aiCatalog';
 
@@ -128,12 +129,12 @@ export async function uploadAIFile(file: Blob, name: string, sub: 'files' | 'aud
   return { path, name, mime: file.type || 'application/octet-stream', size: file.size };
 }
 
-export async function loadMessages(conversationId: string): Promise<AIMessage[]> {
-  const { data } = await supabase.from('ai_messages').select('*').eq('conversation_id', conversationId).order('created_at', { ascending: true });
-  return (data ?? []) as AIMessage[];
+/** Con un corte espera y reintenta: «no hubo respuesta» no es «chat vacío». null = ya no hace falta (`alive`) o no se puede leer. */
+export function loadMessages(conversationId: string, alive: () => boolean): Promise<AIMessage[] | null> {
+  return readAll<AIMessage>((from, to) => supabase.from('ai_messages').select('*').eq('conversation_id', conversationId).order('created_at', { ascending: true }).order('id').range(from, to), alive);
 }
 
-export async function loadConversation(id: string): Promise<AIConversation | null> {
-  const { data } = await supabase.from('ai_conversations').select('*').eq('id', id).maybeSingle();
-  return (data as AIConversation) ?? null;
+export async function loadConversation(id: string, alive: () => boolean): Promise<AIConversation | null> {
+  const rows = await readAll<AIConversation>((from, to) => supabase.from('ai_conversations').select('*').eq('id', id).order('id').range(from, to), alive);
+  return rows?.[0] ?? null;
 }
