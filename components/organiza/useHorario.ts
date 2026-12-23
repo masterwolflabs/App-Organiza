@@ -1,10 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useDb } from '@/components/organiza/db';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { removeCheck, saveCheck } from '@/components/organiza/checkSave';
+import { useDb, type Db } from '@/components/organiza/db';
+import { createShared, type Shared } from '@/components/organiza/shared';
 import { useSpace } from '@/components/organiza/space';
 import { dayItems, scheduleFor, type DayPlan, freeTime } from '@/components/organiza/dayPlan';
 import { ALL_DAYS, daysOf, toMinutes, type Sleep, BYDAY_OF, EMANUEL_LABELS, iso, modulesFor, refOf, TEMPLATES, weekdayOf, type Check, type DayClose, type Item, type Label, type Schedule } from '@/components/organiza/model';
+import { inOrder } from '@/utils/sinPisar';
 
 const ACTIVE = 'organiza-schedule';
 const addMinutes = (d: Date, m: number) => new Date(d.getTime() + m * 60000);
@@ -17,19 +20,69 @@ export function nextOccurrence(weekday: number, time: string, from = new Date())
   return d;
 }
 
-/** Todos los horarios de la base activa, el elegido y sus tareas. */
+type HorarioData = { schedules: Schedule[]; items: Item[]; labels: Label[]; plans: DayPlan[]; activeId: string | null };
+/** `synced`: lo último que pasó al Calendario (una sola vez, aunque haya varias pantallas mirando). */
+type HorarioStore = Shared<HorarioData> & { synced: string | null };
+type ChecksData = { checks: Check[]; days: DayClose[] };
+
+// Una copia por cuenta y por base (Persona / Empresa), para todas las pantallas.
+const stores = new WeakMap<Db, Map<string, unknown>>();
+function storeFor<S>(db: Db, key: string, make: () => S): S {
+  const mine = stores.get(db) ?? new Map<string, unknown>();
+  stores.set(db, mine);
+  if (!mine.has(key)) mine.set(key, make());
+  return mine.get(key) as S;
+}
+/** La base, avisando a la copia compartida de cada guardado en camino. */
+const tracked = (db: Db, { track }: Pick<Shared<object>, 'track'>): Db => ({
+  select: db.select,
+  insert: (t, rows) => track(db.insert(t, rows)),
+  update: (t, m, p) => track(db.update(t, m, p)),
+  upsert: (t, row, on) => track(db.upsert(t, row, on)),
+  remove: (t, m) => track(db.remove(t, m)),
+});
+
+const horarioStore = (db: Db, userId: string | null, space: string): HorarioStore =>
+  storeFor(db, `horario:${userId}:${space}`, () => ({
+    synced: null,
+    ...createShared<HorarioData>({ schedules: [], items: [], labels: [], plans: [], activeId: null }, async (now) => {
+      const [s, labels, plans] = await Promise.all([db.select<Schedule>('organiza_schedules', { space }), db.select<Label>('organiza_labels', { space }), db.select<DayPlan>('organiza_day_plans', { space })]);
+      const ids = s.map((x) => x.id);
+      const items = (await db.select<Item>('organiza_items')).filter((i) => ids.includes(i.schedule_id));
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem(`${ACTIVE}-${space}`);
+      } catch {
+        /* modo privado */
+      }
+      const cur = now().activeId;
+      const activeId = s.some((x) => x.id === cur) ? cur : s.some((x) => x.id === saved) ? saved : (s.find((x) => x.status === 'publicado') ?? s[0])?.id ?? null;
+      return { schedules: s.sort((a, b) => (a.status === b.status ? 0 : a.status === 'publicado' ? -1 : 1)), items, labels, plans, activeId };
+    }),
+  }));
+
+/** Lo que el Calendario muestra del horario: si esto no cambió, no hay nada que pasarle. */
+const calendarKey = ({ schedules, items, labels }: Pick<HorarioData, 'schedules' | 'items' | 'labels'>) => {
+  const live = schedules.filter((s) => s.status === 'publicado');
+  const byId = (a: unknown[], b: unknown[]) => String(a[0]).localeCompare(String(b[0]));
+  return JSON.stringify([live.map((s) => [s.id, daysOf(s)]).sort(byId), items.filter((i) => live.some((s) => s.id === i.schedule_id)).map((i) => [i.id, i.weekday, i.time, i.minutes, i.title, i.icon, i.description, labels.find((l) => l.id === i.label_id)?.color ?? '']).sort(byId)]);
+};
+
 /** La alarma que vale: la que eligió el horario al publicarse. */
 const withAlarm = (s: Schedule, i: Item): Item => ({ ...i, alarm: s.alarms === 'ninguna' ? 'no' : s.alarms === 'todas' && i.alarm === 'no' ? 'notificacion' : i.alarm });
 
+/** Todos los horarios de la base activa, el elegido y sus tareas. */
 export function useHorario() {
-  const db = useDb();
+  const rawDb = useDb();
   const { space, userId } = useSpace();
-  const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [items, setItems] = useState<Item[]>([]);
-  const [labels, setLabels] = useState<Label[]>([]);
-  const [plans, setPlans] = useState<DayPlan[]>([]);
-  const [activeId, setActive] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const store = horarioStore(rawDb, userId, space);
+  const db = useMemo(() => tracked(rawDb, store), [rawDb, store]);
+  const { schedules, items, labels, plans, activeId, ready } = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const [setSchedules, setItems, setLabels, setPlans] = useMemo(() => {
+    const setter = <K extends 'schedules' | 'items' | 'labels' | 'plans'>(k: K) => (change: (l: HorarioData[K]) => HorarioData[K]) => store.set((now) => ({ [k]: change(now[k]) }) as Partial<HorarioData>);
+    return [setter('schedules'), setter('items'), setter('labels'), setter('plans')] as const;
+  }, [store]);
+  const setActive = useCallback((id: string | null) => store.set(() => ({ activeId: id })), [store]);
 
   /* ── Deshacer / Rehacer (Emanuel, 2026-11-03) ──────────────────────────
      Cada cambio guarda cómo volver atrás y cómo repetirlo. Los cambios que llegan casi juntos
@@ -97,26 +150,9 @@ export function useHorario() {
     await db.remove('organiza_items', { id });
   }, [db]);
 
-  const load = useCallback(async () => {
-    const [s, l, p] = await Promise.all([db.select<Schedule>('organiza_schedules', { space }), db.select<Label>('organiza_labels', { space }), db.select<DayPlan>('organiza_day_plans', { space })]);
-    setPlans(p);
-    const ids = s.map((x) => x.id);
-    const it = (await db.select<Item>('organiza_items')).filter((i) => ids.includes(i.schedule_id));
-    setSchedules(s.sort((a, b) => (a.status === b.status ? 0 : a.status === 'publicado' ? -1 : 1)));
-    setItems(it);
-    setLabels(l);
-    let saved: string | null = null;
-    try {
-      saved = localStorage.getItem(`${ACTIVE}-${space}`);
-    } catch {
-      /* modo privado */
-    }
-    setActive((cur) => (s.some((x) => x.id === cur) ? cur : s.some((x) => x.id === saved) ? saved : (s.find((x) => x.status === 'publicado') ?? s[0])?.id ?? null));
-    setReady(true);
-  }, [db, space]);
+  const load = store.load;
   useEffect(() => {
-    setReady(false);
-    load();
+    void load();
   }, [load]);
 
   const choose = useCallback((id: string) => {
@@ -126,7 +162,7 @@ export function useHorario() {
     } catch {
       /* modo privado */
     }
-  }, [space]);
+  }, [setActive, space]);
 
   const touch = useCallback((id: string) => {
     const at = new Date().toISOString();
@@ -281,10 +317,10 @@ export function useHorario() {
   }, [db, plans, record, space]);
   // The calendar's «antes y después» writes day plans from outside: bring them in so nothing stale overwrites them.
   useEffect(() => {
-    const pull = async () => setPlans(await db.select<DayPlan>('organiza_day_plans', { space }));
+    const pull = () => void load();
     window.addEventListener('organiza:plans-changed', pull);
     return () => window.removeEventListener('organiza:plans-changed', pull);
-  }, [db, space]);
+  }, [load]);
   const planOf = useCallback((date: Date) => plans.find((x) => x.day === iso(date)) ?? null, [plans]);
   const itemsOn = useCallback((date: Date) => {
     const s = scheduleFor(date, schedules, planOf(date));
@@ -305,7 +341,8 @@ export function useHorario() {
   }, [choose, db, items, load, schedules, space]);
 
   /** Los eventos semanales salen de lo publicado, cada horario solo en sus días. */
-  const syncEvents = useCallback(async (next: Schedule[]) => {
+  // De a uno: dos a la vez dejarían eventos repetidos.
+  const syncEvents = useCallback((next: Schedule[]) => inOrder(`horario-calendario:${space}`, async () => {
     if (!userId) return false;
     await db.remove('calendar_events', { source: 'horario', space, owner_id: userId });
     const list = next.filter((s) => s.status === 'publicado').flatMap((s) => items.filter((i) => i.schedule_id === s.id && daysOf(s).includes(i.weekday)));
@@ -322,31 +359,31 @@ export function useHorario() {
       if (!ok.length) return false;
     }
     return true;
-  }, [db, items, labels, space, userId]);
+  }), [db, items, labels, space, userId]);
 
   /**
    * Un horario activo no se «vuelve a publicar» (Emanuel, 2026-11-04): cada cambio queda al tiro.
    * Cuando cambian sus tareas, el Calendario se pone al día solo, 2 s después del último cambio.
    */
-  const synced = useRef<string | null>(null);
   useEffect(() => {
     if (!ready) return;
     const live = schedules.filter((s) => s.status === 'publicado');
-    const key = JSON.stringify([live.map((s) => [s.id, daysOf(s)]), items.filter((i) => live.some((s) => s.id === i.schedule_id)).map((i) => [i.id, i.weekday, i.time, i.minutes, i.title, i.icon, i.description, labels.find((l) => l.id === i.label_id)?.color ?? ''])]);
-    if (synced.current === null) {
+    const key = calendarKey({ schedules, items, labels });
+    if (store.synced === null) {
       // Al abrir: si quedó algo sin pasar al Calendario (de antes de este cambio), se pasa ahora.
-      synced.current = live.some((s) => s.published_at && new Date(s.updated_at).getTime() > new Date(s.published_at).getTime() + 2000) ? '' : key;
+      store.synced = live.some((s) => s.published_at && new Date(s.updated_at).getTime() > new Date(s.published_at).getTime() + 2000) ? '' : key;
     }
-    if (key === synced.current) return;
+    if (key === store.synced) return;
     const t = setTimeout(async () => {
-      synced.current = key;
+      if (key === store.synced) return; // otra pantalla ya lo está pasando
+      store.synced = key;
       if (await syncEvents(schedules)) {
         const at = new Date().toISOString();
         for (const s of live) await db.update('organiza_schedules', { id: s.id }, { published_at: at, updated_at: at });
       }
     }, 2000);
     return () => clearTimeout(t);
-  }, [ready, items, labels, schedules, syncEvents, db]);
+  }, [ready, items, labels, schedules, syncEvents, db, store]);
 
   /** Guarda quién usa cada día y deja el calendario igual a eso. Un horario sin días vuelve a borrador. */
   const applyWeek = useCallback(async (next: Schedule[]) => {
@@ -358,9 +395,9 @@ export function useHorario() {
     }
     const ok = await syncEvents(settled);
     await load();
-    synced.current = null;
+    store.synced = calendarKey(store.get());
     return ok;
-  }, [db, load, schedules, syncEvents]);
+  }, [db, load, schedules, store, syncEvents]);
 
   /**
    * Publicar: este horario toma sus días y sus tareas se vuelven eventos semanales.
@@ -421,45 +458,41 @@ export function useHorario() {
 
 /** Lo que se cumplió: el registro de cada tarea, el cierre del día y la XP salen de aquí. */
 export function useChecks() {
-  const db = useDb();
-  const { space } = useSpace();
-  const [checks, setChecks] = useState<Check[]>([]);
-  const [days, setDays] = useState<DayClose[]>([]);
-  const [ready, setReady] = useState(false);
-
+  const rawDb = useDb();
+  const { space, userId } = useSpace();
+  const store = storeFor(rawDb, `marcas:${userId}:${space}`, () =>
+    createShared<ChecksData>({ checks: [], days: [] }, async () => {
+      const [checks, days] = await Promise.all([rawDb.select<Check>('organiza_checks', { space }), rawDb.select<DayClose>('organiza_days', { space })]);
+      return { checks, days };
+    }),
+  );
+  const { checks, days, ready } = useSyncExternalStore(store.subscribe, store.get, store.get);
   useEffect(() => {
-    let alive = true;
-    (async () => {
-      const [c, d] = await Promise.all([db.select<Check>('organiza_checks', { space }), db.select<DayClose>('organiza_days', { space })]);
-      if (!alive) return;
-      setChecks(c);
-      setDays(d);
-      setReady(true);
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [db, space]);
+    void store.load();
+  }, [store]);
 
   const mark = useCallback(async (title: string, day: string, done: boolean, value?: Check['value']) => {
     const ref = refOf(title);
-    const old = checks.find((c) => c.ref === ref && c.day === day);
+    const old = store.get().checks.find((c) => c.ref === ref && c.day === day);
     const next: Check = { ref, title, day, done, value: value ?? old?.value ?? {} };
-    setChecks((l) => [...l.filter((c) => !(c.ref === ref && c.day === day)), next]);
-    await db.upsert('organiza_checks', { ...next, space }, 'owner_id,ref,day');
-  }, [checks, db, space]);
+    const show = (c: Check) => store.set((now) => ({ checks: [...now.checks.filter((x) => !(x.ref === ref && x.day === day)), c] }));
+    show(next);
+    const left = await store.track(saveCheck(rawDb, space, old, next));
+    // Otro equipo había marcado algo más: se muestra lo que quedó guardado (si aquí no cambió de nuevo).
+    if (left && store.get().checks.includes(next)) show(left);
+  }, [rawDb, space, store]);
 
   const unmark = useCallback(async (title: string, day: string) => {
     const ref = refOf(title);
-    setChecks((l) => l.filter((c) => !(c.ref === ref && c.day === day)));
-    await db.remove('organiza_checks', { ref, day });
-  }, [db]);
+    store.set((now) => ({ checks: now.checks.filter((c) => !(c.ref === ref && c.day === day)) }));
+    await store.track(removeCheck(rawDb, ref, day));
+  }, [rawDb, store]);
 
   const closeDay = useCallback(async (day: string, done: number, total: number, note: string) => {
     const row = { day, space, done, total, note, closed_at: new Date().toISOString() };
-    setDays((l) => [...l.filter((d) => d.day !== day), row]);
-    await db.upsert('organiza_days', row, 'owner_id,space,day');
-  }, [db, space]);
+    store.set((now) => ({ days: [...now.days.filter((d) => d.day !== day), row] }));
+    await store.track(rawDb.upsert('organiza_days', row, 'owner_id,space,day'));
+  }, [rawDb, space, store]);
 
   return { ready, checks, days, mark, unmark, closeDay };
 }

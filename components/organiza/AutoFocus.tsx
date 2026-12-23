@@ -46,6 +46,7 @@ export const AutoFocus: React.FC = () => {
 
   useEffect(() => {
     const tick = () => {
+      if (!c.ready) return; // sin haber leído las marcas, abriría algo que ya hiciste
       const now = new Date();
       const min = now.getHours() * 60 + now.getMinutes();
       // De madrugada manda la columna del día que todavía no termina (y ahí se marca lo hecho).
@@ -102,7 +103,7 @@ export const AutoFocus: React.FC = () => {
       window.removeEventListener('focus', wake);
       window.removeEventListener('pageshow', wake);
     };
-  }, [published, itemsOn, activeItems, c.checks]);
+  }, [published, itemsOn, activeItems, c.checks, c.ready]);
 
   if (!open) return null;
   // Cerrarlo, terminarlo o que el horario pase a la siguiente acción = no vuelve a abrirse hoy.
