@@ -51,7 +51,8 @@ npx web-push generate-vapid-keys
 3. Redeploy en Vercel, porque las variables `NEXT_PUBLIC_` entran al compilar.
 4. Guarda esa misma `CRON_SECRET` en Supabase → Vault con el nombre
    `planner_cron_secret`.
-5. Corre `docs/sql/61-reloj-de-avisos.sql` (sin correr todavía): llama a
+5. El reloj ya está encendido (`docs/sql/61-reloj-de-avisos.sql`, corrido el
+   2026-12-23) y empieza a llamar solo cuando existe esa clave: llama a
    `/api/push/tick` cada minuto y a `/api/google/sync` cada 15. El plan gratis de
    Vercel solo permite un cron al día, por eso el reloj vive en Supabase.
 6. En cada teléfono: Conexiones → Activar avisos.

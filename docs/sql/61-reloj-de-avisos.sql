@@ -1,6 +1,6 @@
 -- Migration 61 (2026-12-23): el reloj que dispara los avisos al teléfono de Master Planner.
--- ⚠️ SIN CORRER. Idempotente y sin tocar datos. Gratis (pg_cron y pg_net vienen con Supabase).
--- ANTES: guardar la misma clave CRON_SECRET de Vercel en Supabase → Vault, con el nombre
+-- Corrida el 2026-12-23. Idempotente y sin tocar datos. Gratis (pg_cron y pg_net vienen con Supabase).
+-- Para que empiece a llamar: guardar la misma clave CRON_SECRET de Vercel en Supabase → Vault, con el nombre
 --   planner_cron_secret   (https://supabase.com/dashboard/project/uxozatzegnoczgiilvvc/integrations/vault/secrets)
 -- La clave nunca se escribe en este archivo: el repo es público. Sin ella, el reloj no llama a nadie.
 create extension if not exists pg_cron;
