@@ -6,6 +6,7 @@ import { useSpace } from '@/components/organiza/space';
 import { supabase } from '@/lib/supabaseClient';
 import { authFetch } from '@/lib/authFetch';
 import { compressImageForNote } from '@/utils/image';
+import { mergePhotos, unusedPhotos, type PhotoChange } from '@/components/organiza/bodyPhotos';
 
 /**
  * 📏 Perfil físico de Workout Pro (Emanuel, 2026-11-18) — SQL 50.
@@ -102,6 +103,9 @@ async function removePhotos(paths: string[]) {
 
 /* ── Datos ────────────────────────────────────────────────────────────────────────── */
 
+/** Lo más nuevo primero. */
+const byDay = (a: BodyLog, b: BodyLog) => (a.day === b.day ? ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1) : a.day < b.day ? 1 : -1);
+
 export type Draft = { day: string; notes: string; values: Partial<Record<Metric, number | null>>; photos: Partial<Record<View, File | 'keep' | null>> };
 
 export function useBodyLogs() {
@@ -115,7 +119,7 @@ export function useBodyLogs() {
   const load = useCallback(async () => {
     const rows = await db.select<BodyLog>('organiza_body_logs') // RLS: solo las tuyas;
     const [p] = await db.select<{ body_check?: Partial<BodyCheck> }>('organiza_prefs', { owner_id: uid });
-    setLogs(rows.sort((a, b) => (a.day === b.day ? ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1) : a.day < b.day ? 1 : -1)));
+    setLogs(rows.sort(byDay));
     setCheck({ ...DEFAULT_CHECK, ...(p?.body_check ?? {}) } as BodyCheck);
     setReady(true);
   }, [db, uid]);
@@ -138,31 +142,39 @@ export function useBodyLogs() {
       if (!made) return 'No se pudo guardar el registro. Revisa tu conexión.';
       logId = made.id;
     }
-    const photos: Partial<Record<View, string>> = { ...(prev?.photos ?? {}) };
-    const drop: string[] = [];
-    let failed = 0;
+    const changes: Record<string, PhotoChange> = {};
     for (const v of VIEWS) {
       const f = d.photos[v.id];
       if (f === 'keep' || f === undefined) continue;
-      if (photos[v.id]) drop.push(photos[v.id]!);
-      delete photos[v.id];
-      if (f) {
-        const path = await uploadPhoto(uid, logId, v.id, f);
-        if (path) photos[v.id] = path;
-        else failed++;
-      }
+      const path = f ? await uploadPhoto(uid, logId, v.id, f) : null;
+      changes[v.id] = f ? (path ? { path } : 'fallo') : null;
     }
+    const { photos, replaced, added, failed } = mergePhotos(prev?.photos ?? {}, changes);
     const ok = await db.update('organiza_body_logs', { id: logId }, { day: d.day, notes: d.notes, ...values, photos, updated_at: new Date().toISOString() });
-    await removePhotos(drop);
+    if (!ok) {
+      // Sin saber qué quedó guardado no se borra nada: al volver la conexión se lee el registro y recién ahí se limpia.
+      const rowId = logId;
+      void (async () => {
+        const [now] = await db.select<BodyLog>('organiza_body_logs', { id: rowId });
+        await removePhotos(unusedPhotos([...replaced, ...added], now));
+        await load();
+      })();
+      if (id) return 'No se pudo guardar el registro. Revisa tu conexión.';
+      return added.length || failed ? 'Se guardaron tus datos, pero no las fotos. Ciérralo y agrégalas editando el registro.' : null;
+    }
+    await removePhotos(replaced);
     await load();
-    if (!ok) return 'No se pudo guardar el registro. Revisa tu conexión.';
     return failed ? `Se guardaron tus datos, pero ${failed === 1 ? 'una foto no se pudo subir' : `${failed} fotos no se pudieron subir`}. Inténtalo de nuevo editando el registro.` : null;
   }, [db, load, logs, uid]);
 
   const remove = useCallback(async (id: string) => {
     const l = logs.find((x) => x.id === id);
     setLogs((x) => x.filter((y) => y.id !== id));
-    await db.remove('organiza_body_logs', { id });
+    // Si el registro no se pudo borrar, vuelve a la lista con sus fotos intactas.
+    if (!(await db.remove('organiza_body_logs', { id }))) {
+      if (l) setLogs((x) => (x.some((y) => y.id === id) ? x : [...x, l].sort(byDay)));
+      return;
+    }
     await removePhotos(Object.values(l?.photos ?? {}).filter(Boolean) as string[]);
   }, [db, logs]);
 
