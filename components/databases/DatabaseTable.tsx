@@ -131,6 +131,8 @@ export const TextCell: React.FC<{ value: string; onCommit: (v: string) => void; 
 }) => {
   const [draft, setDraft] = useState(value);
   const [focus, setFocus] = useState(false);
+  // Escape leaves the cell too: that exit must not save.
+  const cancelled = useRef(false);
   useEffect(() => {
     if (!focus) setDraft(value);
   }, [value, focus]);
@@ -138,14 +140,18 @@ export const TextCell: React.FC<{ value: string; onCommit: (v: string) => void; 
     <input
       value={focus || display === undefined ? draft : display}
       onChange={(e) => setDraft(e.target.value)}
-      onFocus={() => setFocus(true)}
+      onFocus={() => {
+        cancelled.current = false;
+        setFocus(true);
+      }}
       onBlur={() => {
         setFocus(false);
-        if (draft !== value) onCommit(draft);
+        if (!cancelled.current && draft !== value) onCommit(draft);
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         if (e.key === 'Escape') {
+          cancelled.current = true;
           setDraft(value);
           (e.target as HTMLInputElement).blur();
         }
@@ -454,7 +460,7 @@ export const DatabaseTable: React.FC<{
             onCommit={(s) => {
               const t = s.trim().replace(/\$|US|%/g, '').replace(/\./g, '').replace(',', '.');
               const num = t === '' ? null : Number(t);
-              setCell(r.id, p.id, num === null || !Number.isFinite(num) ? null : num);
+              if (num === null || Number.isFinite(num)) setCell(r.id, p.id, num); // not a number: the one before stays
             }}
           />
         );

@@ -104,7 +104,7 @@ export const CustomCell: React.FC<{ field: DbProperty; unit: string; api: Custom
             onCommit={(s) => {
               const t = s.trim().replace(/\$|US|%/g, '').replace(/\./g, '').replace(',', '.');
               const num = t === '' ? null : Number(t);
-              set(num === null || !Number.isFinite(num) ? null : num);
+              if (num === null || Number.isFinite(num)) set(num); // not a number: the one before stays
             }}
           />
         </>
