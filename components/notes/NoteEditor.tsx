@@ -352,6 +352,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const idRef = useRef<string | null>(initial.id);
   const savedSig = useRef(signature(initial));
   const chain = useRef<Promise<void>>(Promise.resolve());
+  /** Files taken out of the note: erased only once it's saved without them, so a failed save never leaves a note pointing at a lost file. */
+  const removedFiles = useRef<{ path?: string; pending?: string }[]>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const closing = useRef(false);
@@ -403,6 +405,17 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     setFailures((n) => (ok ? 0 : n + 1));
   }, []);
 
+  const eraseRemoved = useCallback((saved: Draft) => {
+    const uses = (d: Draft, f: { path?: string; pending?: string }) =>
+      d.images.some((i) => i.path === f.path) || (d.attachments as VoiceAttachment[]).some((a) => (f.path ? a.path === f.path : a.pending === f.pending));
+    const ready = removedFiles.current.filter((f) => !uses(saved, f) && !uses(draftRef.current, f));
+    if (!ready.length) return;
+    removedFiles.current = removedFiles.current.filter((f) => !ready.includes(f));
+    const paths = ready.flatMap((f) => (f.path ? [f.path] : []));
+    if (paths.length) cbs.current.imageStore.remove(paths).catch(() => {});
+    ready.forEach((f) => f.pending && voiceVault.remove(f.pending));
+  }, []);
+
   // Saves run strictly one after another, always reading the latest draft, so a
   // slow "create" can never race a follow-up edit into inserting a duplicate row.
   const persist = useCallback((): Promise<void> => {
@@ -412,7 +425,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const sig = signature(d);
       const contentChanged = sig !== savedSig.current;
       if (!idRef.current) {
-        if (isDraftEmpty(d)) return;
+        if (isDraftEmpty(d)) return eraseRemoved(d);
         const id = await cbs.current.onCreate({
           title: d.title,
           body: d.body,
@@ -430,6 +443,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           setNoteId(id);
           cbs.current.onIdChange?.(id);
           savedSig.current = sig;
+          eraseRemoved(d);
         }
         report(!!id);
       } else {
@@ -447,13 +461,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         });
         if (ok) {
           savedSig.current = sig;
+          eraseRemoved(d);
           broadcast(d, contentChanged ? updatedAt : stampRef.current);
         }
         report(ok);
       }
     }).catch(() => report(false));
     return chain.current;
-  }, [readOnly, broadcast, report]);
+  }, [readOnly, broadcast, report, eraseRemoved]);
   useEffect(() => {
     if (!failures || failures > 3) return;
     const t = setTimeout(async () => {
@@ -533,9 +548,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const removeImage = (id: string) => {
     const target = draftRef.current.images.find((i) => i.id === id);
+    if (target) removedFiles.current.push({ path: target.path });
     change({ images: draftRef.current.images.filter((i) => i.id !== id) }, true);
     setSelectedImage(null);
-    if (target) cbs.current.imageStore.remove([target.path]).catch(() => {});
   };
 
   // --- Attachments (documents, PDFs, spreadsheets...) ---
@@ -571,9 +586,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   const removeAttachment = (id: string) => {
     const target = draftRef.current.attachments.find((a) => a.id === id) as VoiceAttachment | undefined;
+    if (target?.path) removedFiles.current.push({ path: target.path });
+    if (target?.pending) removedFiles.current.push({ pending: target.pending });
     change({ attachments: draftRef.current.attachments.filter((a) => a.id !== id) }, true);
-    if (target?.path) cbs.current.imageStore.remove([target.path]).catch(() => {});
-    if (target?.pending) voiceVault.remove(target.pending);
   };
 
   // A signed URL has to be fetched first, so a plain <a> can't be used —
