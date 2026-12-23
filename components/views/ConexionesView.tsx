@@ -53,7 +53,7 @@ export const ConexionesView: React.FC = () => {
   const [feed, setFeed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [dbs, setDbs] = useState<{ id: string; title: string }[]>([]);
-  const [push, setPush] = useState<'idle' | 'on' | 'no'>('idle');
+  const [push, setPush] = useState<'idle' | 'on' | 'no' | 'pronto'>('idle');
 
   const load = useCallback(async () => {
     const { data } = await supabase.rpc('organiza_connections_status');
@@ -67,7 +67,10 @@ export const ConexionesView: React.FC = () => {
       history.replaceState(history.state, '', `/${window.location.hash}`);
     }
     db.select<{ token: string }>('organiza_feeds').then((l) => l[0] && setFeed(l[0].token));
-    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then((r2) => r2?.pushManager.getSubscription()).then((s) => s && setPush('on'));
+    if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then((r2) => r2?.pushManager.getSubscription()).then(async (s) => {
+      // «Activados» solo si el teléfono quedó anotado en la cuenta: sin eso, nadie le manda nada.
+      if (s && (await db.select('organiza_push', { endpoint: s.endpoint })).length) setPush('on');
+    }).catch(() => {});
   }, [db, load]);
 
   const google = conns.find((c) => c.provider === 'google');
@@ -110,13 +113,14 @@ export const ConexionesView: React.FC = () => {
   };
   const enablePush = async () => {
     try {
-      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !VAPID) return setPush('no');
+      if (!VAPID) return setPush('pronto');
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) return setPush('no');
       if ((await Notification.requestPermission()) !== 'granted') return setPush('no');
       const reg = await navigator.serviceWorker.register('/sw.js');
       await navigator.serviceWorker.ready;
       const sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: toKey(VAPID) })).toJSON();
-      await db.upsert('organiza_push', { owner_id: userId, endpoint: sub.endpoint, p256dh: sub.keys?.p256dh, auth: sub.keys?.auth, device: navigator.userAgent.slice(0, 120) }, 'endpoint');
-      setPush('on');
+      const kept = await db.upsert('organiza_push', { owner_id: userId, endpoint: sub.endpoint, p256dh: sub.keys?.p256dh, auth: sub.keys?.auth, device: navigator.userAgent.slice(0, 120) }, 'endpoint');
+      setPush(kept ? 'on' : 'no');
     } catch {
       setPush('no');
     }
@@ -136,6 +140,7 @@ export const ConexionesView: React.FC = () => {
         <p className="mt-1 text-sm text-zinc-400">Recibe tus alarmas aunque Master Planner esté cerrada. En iPhone, primero agrégala a tu pantalla de inicio desde Safari.</p>
         <button type="button" onClick={enablePush} disabled={push === 'on'} className={`${main} mt-3`}>{push === 'on' ? <Check className="h-4 w-4" /> : <BellRing className="h-4 w-4" />} {push === 'on' ? 'Avisos activados' : 'Activar avisos'}</button>
         {push === 'no' && <p className="mt-2 text-sm text-rose-300">Este dispositivo no pudo activar los avisos. Revisa el permiso de notificaciones.</p>}
+        {push === 'pronto' && <p className="mt-2 text-sm text-amber-200">Los avisos con la app cerrada todavía no están activados en Master Planner.</p>}
       </section>
 
       <section className={panel}>

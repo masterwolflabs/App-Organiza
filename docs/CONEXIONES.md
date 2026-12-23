@@ -48,13 +48,17 @@ npx web-push generate-vapid-keys
 
 2. En Vercel: `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `CRON_SECRET`
    (una clave larga inventada).
-3. Crea un cron que cada minuto haga `POST` a
-   `https://app-organiza-six.vercel.app/api/push/tick` con el encabezado
-   `Authorization: Bearer <CRON_SECRET>`. Sirve pg_cron con pg_net en Supabase o
-   cron-job.org. El plan Hobby de Vercel solo permite un cron al día.
-4. Para Google con esa misma frecuencia baja: `POST /api/google/sync` con el mismo
-   encabezado, cada 15 minutos. Sin esto, se sincroniza con "Sincronizar ahora".
-5. Redeploy en Vercel, porque las variables `NEXT_PUBLIC_` entran al compilar.
+3. Redeploy en Vercel, porque las variables `NEXT_PUBLIC_` entran al compilar.
+4. Guarda esa misma `CRON_SECRET` en Supabase → Vault con el nombre
+   `planner_cron_secret`.
+5. Corre `docs/sql/61-reloj-de-avisos.sql` (sin correr todavía): llama a
+   `/api/push/tick` cada minuto y a `/api/google/sync` cada 15. El plan gratis de
+   Vercel solo permite un cron al día, por eso el reloj vive en Supabase.
+6. En cada teléfono: Conexiones → Activar avisos.
+
+El servidor repite los eventos con la hora de la zona de cada uno
+(`components/calendar/reminders.ts`) y mira también los 2 minutos anteriores.
+Pruebas: `TZ=UTC node --experimental-strip-types --import ./scripts/ts-ext.mjs scripts/test-reminders.mts`.
 
 ## 6. Instalar en el iPhone
 
