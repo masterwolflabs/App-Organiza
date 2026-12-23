@@ -12,6 +12,8 @@ interface SidebarProps {
   onClose: () => void;
   onOpenSettings: () => void;
   onOpenCloud: () => void;
+  /** Abre «¿En qué podemos ayudarte?» (components/support/SupportHost.tsx). */
+  onOpenSupport: () => void;
   /** Solo si el usuario tiene rol en esta app (Mente Singular). */
   onOpenMente?: () => void;
   /** Al pasar el mouse por el borde: se cierra cuando el mouse sale (useEdgeReveal). */
@@ -19,7 +21,7 @@ interface SidebarProps {
 }
 
 /** Menú lateral tipo cajón (copiado de Finance): hamburguesa en todas las pantallas. */
-export const Sidebar: React.FC<SidebarProps> = ({ activeSection, onNavigate, isOpen, onClose, onOpenSettings, onOpenCloud, onOpenMente, onMouseLeave }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ activeSection, onNavigate, isOpen, onClose, onOpenSettings, onOpenCloud, onOpenSupport, onOpenMente, onMouseLeave }) => {
   const extra = 'flex w-full items-center gap-3 rounded-xl border border-transparent px-3 py-2.5 text-sm font-medium text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200';
   return (
     <>
@@ -61,9 +63,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeSection, onNavigate, isO
           <button onClick={() => { onClose(); onOpenSettings(); }} className={extra}>
             <Settings className="h-4.5 w-4.5" /> <span>Ajustes</span>
           </button>
-          <a href={`mailto:masterwolf.labs@gmail.com?subject=${encodeURIComponent('Ayuda')}`} className={extra}>
+          <button onClick={() => { onClose(); onOpenSupport(); }} className={extra}>
             <LifeBuoy className="h-4.5 w-4.5" /> <span>Ayuda y soporte</span>
-          </a>
+          </button>
           {onOpenMente && (
             <button onClick={() => { onClose(); onOpenMente(); }} className={extra}>
               <Brain className="h-4.5 w-4.5 text-violet-300" /> <span>Mente Singular</span>
