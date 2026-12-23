@@ -16,6 +16,9 @@ export const MASTER_SUPPORT_ACCOUNT = {
   displayName: `Soporte ${APP.name}`,
 } as const;
 
+/** Correo de respaldo, para quien no quiere usar el chat. */
+export const SUPPORT_EMAIL = 'masterwolf.labs@gmail.com';
+
 export type SupportCategory = 'problema' | 'duda' | 'error' | 'mejora';
 export type SupportStatus = 'abierto' | 'en_revision' | 'resuelto';
 
@@ -32,3 +35,46 @@ export const ticketCode = (n: number) => `#MF-${String(n).padStart(6, '0')}`;
 
 /** Chat conversation id for a ticket (like REAL_DM_PREFIX for real DMs). */
 export const SUPPORT_PREFIX = 'support-';
+
+// ── Soporte de las apps (sin asistente de IA) ───────────────────────────────
+// Los tickets de todas las apps viven en las mismas tablas que los de Finanzas
+// y los responde el equipo en Mente Maestra → Soporte. `context.app` dice de
+// qué app vino: cada app muestra solo los suyos.
+
+export interface SupportContext {
+  /** Slug de la app donde se creó. */
+  app: string;
+  /** Lo que ve el equipo en «Función» (ej. "Master Planner · Chat de IA"). */
+  feature: string;
+  error?: string;
+  view?: string;
+  userAgent?: string;
+  at?: string;
+}
+
+export const supportContext = (p: { feature?: string; error?: string } = {}): SupportContext => ({
+  app: APP.slug,
+  feature: p.feature ? `${APP.name} · ${p.feature}` : APP.name,
+  ...(p.error ? { error: p.error } : {}),
+  view: (typeof window !== 'undefined' && window.location.hash) || '#inicio',
+  userAgent: typeof navigator === 'undefined' ? '' : navigator.userAgent,
+  at: new Date().toISOString(),
+});
+
+/** ¿El ticket nació en esta app? (los de Finanzas no traen `app`). */
+export const isThisApp = (t: { context?: { app?: string } | null }) => t.context?.app === APP.slug;
+
+/**
+ * El saludo automático lo escribe la base y promete un asistente que responde
+ * «en unos segundos». Aquí responde una persona, así que se muestra otro texto.
+ */
+export const supportText = (m: { sender_role: string; sender_id?: string | null; text: string }, code: string) =>
+  m.sender_role === 'support' && !m.sender_id && m.text.startsWith('¡Hola! Recibimos tu solicitud')
+    ? `¡Hola! Recibimos tu solicitud (${code}). Una persona del equipo la va a revisar y te responderá por aquí mismo.`
+    : m.text;
+
+/** Respuestas del equipo (no el saludo automático) más nuevas que la última vez que se abrió el ticket. */
+export const supportUnread = (msgs: { sender_role: string; sender_id?: string | null; created_at: string }[], seenAt?: string) => {
+  const seen = seenAt ? Date.parse(seenAt) : 0;
+  return msgs.filter((m) => m.sender_role === 'support' && !!m.sender_id && Date.parse(m.created_at) > seen).length;
+};

@@ -20,6 +20,7 @@ import { TableViewsProvider } from '@/components/tables/viewsStore';
 import { DatabaseStoreProvider, supabaseDatabaseStore } from '@/utils/useDatabases';
 import { ChatProvider, ChatView, useChat } from '@/components/community/ChatSystem';
 import { NotesProvider, NotesView } from '@/components/notes/NotesSystem';
+import { SupportHost } from '@/components/support/SupportHost';
 import { IAHome } from '@/components/ai/IAHome';
 import { VoiceAssistant } from '@/components/ai/VoiceAssistant';
 import { JarvisDock } from '@/components/organiza/JarvisDock';
@@ -66,6 +67,8 @@ export function AppShell({ session }: { session: Session }) {
     else setUserCenter(null);
   }, []);
   const [menteOpen, setMenteOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const closeSupport = useCallback(() => setSupportOpen(false), []);
   // IA: la conversación abierta sobrevive al navegar; con el chat abierto, ocupa toda la pantalla.
   const [iaConversationId, setIaConversationId] = useState<string | null>(null);
   const [iaChatOpen, setIaChatOpen] = useState(false);
@@ -180,6 +183,7 @@ export function AppShell({ session }: { session: Session }) {
   });
 
   const openSettings = useCallback(() => openUserCenter('configuracion'), [openUserCenter]);
+  const openChat = useCallback(() => navigate('chat'), [navigate]);
   const goCloud = useCallback(() => {
     openCloud();
   }, []);
@@ -191,6 +195,7 @@ export function AppShell({ session }: { session: Session }) {
       { id: 'config', kind: 'accion', title: 'Configuración', subtitle: 'Tema, paleta, luces y navegación', icon: '⚙️', run: openSettings },
       { id: 'cloud', kind: 'accion', title: 'Abrir App Master Cloud', icon: '☁️', run: goCloud },
       { id: 'tour', kind: 'accion', title: 'Tutorial de la app', subtitle: 'Recorrido guiado con voz', icon: '🧭', keywords: 'ayuda guia tour', run: () => setTourOpen(true) },
+      { id: 'support', kind: 'accion', title: 'Hablar con soporte', subtitle: 'Te responde una persona del equipo', icon: '🆘', keywords: 'ayuda problema ticket error reclamo', run: () => setSupportOpen(true) },
     ],
     [openSettings, goCloud, openCalculator]
   );
@@ -219,6 +224,7 @@ export function AppShell({ session }: { session: Session }) {
     // Chat compartido con la nube, solo con los canales y mensajes de esta app.
     <SpaceProvider userId={user.id} email={user.email ?? null} name={displayName}>
     <ChatProvider session={chatSession} scope={CHAT_SCOPE} inChat={section === 'chat'} onOpenChat={() => navigate('chat')}>
+    <SupportHost open={supportOpen} onClose={closeSupport} onOpenChat={openChat}>
     <ClockBanner />
     {/* Datos estilo Notion de este usuario en esta app (vistas de tablas + bases de datos), también dentro de las notas. */}
     <ConfirmProvider>
@@ -236,6 +242,7 @@ export function AppShell({ session }: { session: Session }) {
         onClose={() => setSidebarOpen(false)}
         onOpenSettings={openSettings}
         onOpenCloud={goCloud}
+        onOpenSupport={() => setSupportOpen(true)}
         onOpenMente={openMente}
       />
 
@@ -365,6 +372,7 @@ export function AppShell({ session }: { session: Session }) {
     </DatabaseStoreProvider>
     </TableViewsProvider>
     </ConfirmProvider>
+    </SupportHost>
     </ChatProvider>
     </SpaceProvider>
   );

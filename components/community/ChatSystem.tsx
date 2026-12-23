@@ -9,7 +9,8 @@
  *
  * Diferencias con Finance, a propósito:
  *  - `scope` (utils/chatScope.ts): canales y mensajes por app.
- *  - Sin tickets de soporte ni canales de demostración (llegan después).
+ *  - Soporte: tickets de esta app (utils/useSupportTickets.ts), sin asistente de IA: responde el equipo.
+ *  - Sin canales de demostración (llegan después).
  *  - Notas en el chat: las pone components/notes/NotesSystem.tsx (NotesProvider,
  *    dentro de ChatProvider), que publica su NotesBridge aquí con `setNotesBridge`
  *    para que las ventanas flotante y lateral también puedan abrir y adjuntar notas.
@@ -21,6 +22,8 @@ import type { ChatDisplayMode, Conversation, ConversationKind } from '@/types/co
 import { REAL_DM_PREFIX, resolveChatFileUrl, useCommunityAccounts } from '@/utils/useCommunityAccounts';
 import { GROUP_PREFIX, useChatGroups } from '@/utils/useChatGroups';
 import { useChatPrefs } from '@/utils/useChatPrefs';
+import { useSupportTickets } from '@/utils/useSupportTickets';
+import { SUPPORT_PREFIX } from '@/utils/support';
 import type { ChatScope } from '@/utils/chatScope';
 import { GroupsBridgeProvider } from '@/components/community/GroupsBridge';
 import { SupportBridgeProvider } from '@/components/community/SupportBridge';
@@ -33,15 +36,16 @@ function useChatState(session: ActiveSession, scope: ChatScope) {
   const dm = useCommunityAccounts(session, scope);
   const chatGroups = useChatGroups(session, dm.accounts, session.avatarUrl ?? null, scope);
   const chatPrefs = useChatPrefs(session);
+  const support = useSupportTickets(session);
 
   const conversations = useMemo(() => {
     const starredIds = new Set(chatPrefs.starred.map((x) => x.message_id));
-    return [...chatGroups.conversations, ...dm.conversations].map((c) => ({
+    return [...support.conversations, ...chatGroups.conversations, ...dm.conversations].map((c) => ({
       ...c,
       favorite: chatPrefs.favorites.has(c.id),
       messages: starredIds.size ? c.messages.map((m) => (starredIds.has(m.id) ? { ...m, starred: true } : m)) : c.messages,
     }));
-  }, [chatGroups.conversations, dm.conversations, chatPrefs.favorites, chatPrefs.starred]);
+  }, [support.conversations, chatGroups.conversations, dm.conversations, chatPrefs.favorites, chatPrefs.starred]);
   const unread = useMemo(() => conversations.reduce((s, c) => s + (c.unreadCount || 0), 0), [conversations]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -75,22 +79,29 @@ function useChatState(session: ActiveSession, scope: ChatScope) {
   const supportBridge = useMemo(
     () => ({
       sendFile: async (id: string, file: File) => {
+        if (id.startsWith(SUPPORT_PREFIX)) {
+          if (!(await support.send(id.slice(SUPPORT_PREFIX.length), '', file, file.name))) throw new Error('No se pudo enviar el archivo.');
+          return;
+        }
         if (id.startsWith(REAL_DM_PREFIX)) return dm.sendFile(id.slice(REAL_DM_PREFIX.length), file);
         if (id.startsWith(GROUP_PREFIX)) return chatGroups.sendFile(id, file);
         throw new Error('Los archivos solo se pueden enviar en chats reales.');
       },
-      resolveFileUrl: (path: string) => resolveChatFileUrl(path),
+      // Los archivos de soporte viven en «documents/<uid>/support/»; los del chat, en community-files.
+      resolveFileUrl: (path: string) => (path.split('/')[1] === 'support' ? support.resolveFileUrl(path) : resolveChatFileUrl(path)),
     }),
-    [dm, chatGroups]
+    [dm, chatGroups, support]
   );
 
   const actions = {
     send: async (id: string, text: string): Promise<boolean> => {
+      if (id.startsWith(SUPPORT_PREFIX)) return support.send(id.slice(SUPPORT_PREFIX.length), text);
       if (id.startsWith(REAL_DM_PREFIX)) return dm.sendMessage(id.slice(REAL_DM_PREFIX.length), text);
       if (id.startsWith(GROUP_PREFIX)) return chatGroups.send(id, text);
       return false;
     },
     sendAudio: async (id: string, blob: Blob, durationSec: number): Promise<boolean> => {
+      if (id.startsWith(SUPPORT_PREFIX)) return support.send(id.slice(SUPPORT_PREFIX.length), '', blob, `nota-de-voz.${blob.type.includes('mp4') ? 'm4a' : 'webm'}`);
       if (id.startsWith(REAL_DM_PREFIX)) return dm.sendAudioMessage(id.slice(REAL_DM_PREFIX.length), blob, durationSec);
       if (id.startsWith(GROUP_PREFIX)) return chatGroups.sendAudio(id, blob, durationSec);
       return false;
@@ -125,7 +136,7 @@ function useChatState(session: ActiveSession, scope: ChatScope) {
     toggleFollow: () => undefined,
   };
 
-  return { conversations, accounts: dm.accounts, unread, selectedId, setSelectedId, popped, setPopped, groupsBridge, supportBridge, actions, error, setError, notesBridge, setNotesBridge, dmUserOf };
+  return { conversations, accounts: dm.accounts, unread, selectedId, setSelectedId, popped, setPopped, groupsBridge, supportBridge, actions, error, setError, notesBridge, setNotesBridge, dmUserOf, createTicket: support.createTicket, markSupportSeen: support.markSeen };
 }
 
 type ChatState = ReturnType<typeof useChatState>;
@@ -168,6 +179,17 @@ export const ChatProvider: React.FC<{ session: ActiveSession; scope: ChatScope; 
     const t = setTimeout(() => setPing(null), 6000);
     return () => clearTimeout(t);
   }, [ping]);
+
+  // Un ticket abierto en pantalla (Chat, ventana flotante o lateral) queda leído.
+  const { selectedId, markSupportSeen } = chat;
+  const onScreen = inChat ? selectedId : (popped?.id ?? null);
+  useEffect(() => {
+    if (!onScreen?.startsWith(SUPPORT_PREFIX)) return;
+    const mark = () => !document.hidden && markSupportSeen(onScreen.slice(SUPPORT_PREFIX.length));
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [onScreen, markSupportSeen]);
 
   const p = popped ? conversations.find((c) => c.id === popped.id) : null;
   const expand = () => {
