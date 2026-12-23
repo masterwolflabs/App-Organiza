@@ -1,0 +1,11 @@
+{
+  "version": "1.0.4",
+  "notes": "Las actualizaciones ahora llegan desde masterplanner-app.vercel.app",
+  "pub_date": "2026-12-23T23:55:41Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVRSWF5eDZYV3lNUnF5NjBPMUd6N0JTNkZ1cEEwZFNzSjQwcVpPUEpLMTU3cW1FMnZicU9kRzk1aU5nR0JTaEpmMHllS3djM3JkOWloT3VIYkk5NnByZ3JwTThoVEdRVmdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDcwMTEyCWZpbGU6TWFzdGVyIFBsYW5uZXIuYXBwLnRhci5negl2ZXJzaW9uOjEuMC40CllhMmplM1kzZ0dCTjNvekF1azRIbDlBdng0eWdsY2U5UUFlK21MWEJkaWtSbmFwdmFENmFyVVdpOUFDRFJXVkVFK1U1TU9yN053YlFnWFNhcU1SMURnPT0K",
+      "url": "https://masterplanner-app.vercel.app/descargas/MasterPlanner-1.0.4.app.tar.gz"
+    }
+  }
+}
