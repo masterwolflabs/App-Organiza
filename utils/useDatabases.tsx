@@ -3,6 +3,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { APP } from '@/app.config';
+import { saveFields } from '@/utils/saveFields';
+import { mergeChanges } from '@/utils/sinPisar';
 import type { CellValue, DbProperty, DbRow, UserDatabase } from '@/utils/databases';
 
 /**
@@ -18,9 +20,12 @@ export interface DatabaseStore {
   create(input: { title: string; icon: string | null; properties: DbProperty[]; rows: Record<string, CellValue>[] }): Promise<UserDatabase | null>;
   /** null = it doesn't exist; throws when it couldn't be read. */
   get(id: string, stopped?: () => boolean): Promise<{ db: UserDatabase; rows: DbRow[] } | null>;
-  updateDb(id: string, patch: Partial<Pick<UserDatabase, 'title' | 'icon' | 'properties'>>): Promise<boolean>;
+  updateDb(id: string, patch: Partial<Pick<UserDatabase, 'title' | 'icon'>>): Promise<boolean>;
   addRow(databaseId: string, values: Record<string, CellValue>, position: number): Promise<DbRow | null>;
-  updateRow(id: string, values: Record<string, CellValue>): Promise<boolean>;
+  /** Columns: saves only what changed between `before` and `after`. Returns what was left saved; throws when it couldn't. */
+  saveProperties(id: string, before: DbProperty[], after: DbProperty[]): Promise<DbProperty[]>;
+  /** Cells: same, for one row. */
+  saveRow(id: string, before: Record<string, CellValue>, after: Record<string, CellValue>): Promise<Record<string, CellValue>>;
   deleteRow(id: string): Promise<boolean>;
   remove(id: string): Promise<boolean>;
   /** owner_scope of these databases (their views are saved in table_views under it). */
@@ -112,9 +117,11 @@ export function supabaseDatabaseStore(ownerScope: string): DatabaseStore {
       await supabase.from('app_databases').update({ updated_at: now() }).eq('id', databaseId);
       return toRow(data as RowRecord);
     },
-    async updateRow(id, values) {
-      const { error } = await supabase.from('app_database_rows').update({ values, updated_at: now() }).eq('id', id);
-      return !error;
+    async saveProperties(id, before, after) {
+      return (await saveFields('app_databases', { id }, { properties: before }, { properties: after }))?.properties ?? after;
+    },
+    async saveRow(id, before, after) {
+      return (await saveFields('app_database_rows', { id }, { values: before }, { values: after }))?.values ?? after;
     },
     async deleteRow(id) {
       const { error } = await supabase.from('app_database_rows').delete().eq('id', id);
@@ -175,8 +182,18 @@ export function useDatabaseDoc(id: string | null) {
   const patchDb = useCallback(
     (patch: Partial<Pick<UserDatabase, 'title' | 'icon' | 'properties'>>) => {
       if (!store || !dbRef.current) return;
+      const { id: dbId, properties: before } = dbRef.current;
+      dbRef.current = { ...dbRef.current, ...patch };
       setDb((d) => (d ? { ...d, ...patch } : d));
-      track(store.updateDb(dbRef.current.id, patch));
+      const { properties: after, ...rest } = patch;
+      if (Object.keys(rest).length) track(store.updateDb(dbId, rest));
+      if (after)
+        track(
+          store.saveProperties(dbId, before, after).then((saved) =>
+            // Also shows what someone else changed meanwhile, without losing what was edited here since.
+            setDb((d) => (d && d.id === dbId ? { ...d, ...mergeChanges({ properties: saved }, { properties: after }, { properties: d.properties }) } : d)),
+          ),
+        );
     },
     [store],
   );
@@ -189,8 +206,14 @@ export function useDatabaseDoc(id: string | null) {
       const row = rowsRef.current.find((r) => r.id === rowId);
       if (!row) return;
       const values = { ...row.values, [propId]: value };
-      setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, values } : r)));
-      track(store.updateRow(rowId, values));
+      rowsRef.current = rowsRef.current.map((r) => (r.id === rowId ? { ...r, values } : r));
+      setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, values: { ...r.values, [propId]: value } } : r)));
+      track(
+        store.saveRow(rowId, row.values, values).then((saved) =>
+          // Also shows what someone else filled meanwhile, without losing what was edited here since.
+          setRows((rs) => rs.map((r) => (r.id === rowId ? { ...r, values: mergeChanges(saved, values, r.values) } : r))),
+        ),
+      );
     },
     [store],
   );

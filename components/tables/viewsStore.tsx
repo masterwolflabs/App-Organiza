@@ -4,6 +4,8 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { supabase } from '@/lib/supabaseClient';
 import { APP } from '@/app.config';
 import { BodyPortal } from '@/components/ui/BodyPortal';
+import { saveFields } from '@/utils/saveFields';
+import { mergeChanges } from '@/utils/sinPisar';
 
 /**
  * Where the Notion-like views of the Empresa tables live (Emanuel,
@@ -18,6 +20,13 @@ const Ctx = createContext<Store | null>(null);
 
 const lsKey = (scope: string, key: string) => `mw-views:${APP.slug}:${scope}:${key}`;
 
+/**
+ * Columns added to a table (`<table>::campos`, customFields.tsx): several people fill them at once, so each save
+ * carries only what this screen changed. The other keys are still saved whole.
+ */
+const isShared = (key: string) => key.endsWith('::campos');
+type Saved = { data: Record<string, unknown> };
+
 /** The table isn't there yet (migration not run): stay local, quietly. Any other error is told to the user. */
 const missingTable = (code?: string) => code === '42P01' || code === 'PGRST205';
 
@@ -31,6 +40,10 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
   const dbOk = useRef(true);
   const [warning, setWarning] = useState<string | null>(null);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  // Shared keys: how each one was before the edits that are still waiting to be saved.
+  const before = useRef<Record<string, Saved['data']>>({});
+  const scopeNow = useRef(scope);
+  scopeNow.current = scope;
 
   useEffect(() => {
     let alive = true;
@@ -67,6 +80,7 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
 
   const set = useCallback(
     (key: string, value: unknown) => {
+      if (isShared(key) && dbOk.current && !(lsKey(scope, key) in before.current)) before.current[lsKey(scope, key)] = (latest.current[key] ?? {}) as Saved['data'];
       latest.current = { ...latest.current, [key]: value };
       setRows((r) => ({ ...r, [key]: value }));
       try {
@@ -77,9 +91,38 @@ export const TableViewsProvider: React.FC<{ scope: string; children: React.React
       if (!dbOk.current) return;
       clearTimeout(timers.current[key]);
       timers.current[key] = setTimeout(async () => {
-        const { error } = await supabase
-          .from('app_table_views')
-          .upsert({ app: APP.slug, owner_scope: scope, table_key: key, data: value, updated_at: new Date().toISOString() }, { onConflict: 'app,owner_scope,table_key' });
+        const saveWhole = () =>
+          supabase
+            .from('app_table_views')
+            .upsert({ app: APP.slug, owner_scope: scope, table_key: key, data: value, updated_at: new Date().toISOString() }, { onConflict: 'app,owner_scope,table_key' });
+        const saveShared = async () => {
+          const own = lsKey(scope, key);
+          const from = before.current[own] ?? {};
+          delete before.current[own];
+          const mine = value as Saved['data'];
+          try {
+            const match = { app: APP.slug, owner_scope: scope, table_key: key };
+            let saved = await saveFields<Saved>('app_table_views', match, { data: from }, { data: mine });
+            if (!saved) {
+              const { error } = await supabase.from('app_table_views').insert({ ...match, data: mine, updated_at: new Date().toISOString() });
+              if (error?.code === '23505') saved = await saveFields<Saved>('app_table_views', match, { data: from }, { data: mine }); // someone else just created it
+              else if (error) {
+                before.current[own] = from;
+                return { error };
+              }
+            }
+            // Also shows what someone else filled meanwhile, without losing what was edited here since.
+            if (saved && scopeNow.current === scope) {
+              const next = mergeChanges(saved.data, mine, (latest.current[key] ?? {}) as Saved['data']);
+              latest.current = { ...latest.current, [key]: next };
+              setRows((r) => ({ ...r, [key]: next }));
+            }
+            return { error: null };
+          } catch {
+            return { error: { code: undefined } };
+          }
+        };
+        const { error } = await (isShared(key) ? saveShared() : saveWhole());
         if (error) {
           if (missingTable(error.code)) dbOk.current = false;
           else setWarning('No se guardó tu último cambio. Revisa tu internet y hazlo de nuevo.');

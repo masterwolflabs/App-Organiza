@@ -1,4 +1,4 @@
-/** Guardar sin pisar lo de otra persona (mismo archivo en Contenido, Project y Master Planner: si cambia uno, copiar a los otros). */
+/** Guardar sin pisar lo de otra persona (mismo archivo en todas las apps: si cambia uno, copiar a los otros). */
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
