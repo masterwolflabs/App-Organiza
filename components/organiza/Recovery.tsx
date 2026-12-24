@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { useDb } from '@/components/organiza/db';
+import { adopt, drop, enqueue, flush, isWaiting } from '@/components/organiza/offlineQueue';
+import { useSpace } from '@/components/organiza/space';
 import { useChecks } from '@/components/organiza/useHorario';
 import { nightsOf, sleepHours } from '@/components/organiza/SleepLog';
 import { connectHealth, healthState, readHealth, type HealthState } from '@/components/organiza/appleHealth';
@@ -34,13 +36,12 @@ type Readiness = Checkin & { id?: string; day: string; level: Level; decision: s
 
 /* ── Datos (con cola sin conexión) ────────────────────────────────────────────────── */
 
-const PENDING = 'wp-pending-recovery';
-type Pending = { table: string; row: Record<string, unknown> };
-const readQ = (): Pending[] => { try { return JSON.parse(localStorage.getItem(PENDING) ?? '[]'); } catch { return []; } };
-const writeQ = (q: Pending[]) => { try { if (q.length) localStorage.setItem(PENDING, JSON.stringify(q)); else localStorage.removeItem(PENDING); } catch {} };
+const OLD_PENDING = 'wp-pending-recovery'; // antes era una sola para todas las cuentas del equipo
+const PENDING = (uid: string) => `${OLD_PENDING}:${uid}`;
 
 export function useRecovery() {
   const db = useDb();
+  const key = PENDING(useSpace().userId ?? 'local');
   const checks = useChecks();
   const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [readiness, setReadiness] = useState<Readiness[]>([]);
@@ -49,17 +50,15 @@ export function useRecovery() {
 
   const load = useCallback(async () => {
     // Primero sube lo que quedó guardado sin conexión.
-    const q = readQ();
-    const still: Pending[] = [];
-    for (const p of q) if (!(await db.insert(p.table, p.row).catch(() => []))[0]) still.push(p);
-    writeQ(still);
+    adopt(OLD_PENDING, key);
+    const still = await flush(key, (t, row) => db.insert(t, row), db.remove);
     setPending(still.length);
     const since = iso(new Date(Date.now() - 14 * 86_400_000));
     const [a, r] = await Promise.all([db.select<ActivityRow>('organiza_activities').catch(() => []), db.select<Readiness>('organiza_readiness').catch(() => [])]);
-    setActivities([...a.filter((x) => x.day >= since), ...still.filter((p) => p.table === 'organiza_activities').map((p, i) => ({ ...(p.row as ActivityRow), id: `pendiente-${i}` }))].sort((x, y) => (x.day < y.day ? 1 : -1)));
+    setActivities([...a.filter((x) => x.day >= since), ...still.filter((p) => p.table === 'organiza_activities').map((p) => ({ ...(p.row as ActivityRow), id: p.lid }))].sort((x, y) => (x.day < y.day ? 1 : -1)));
     setReadiness(r.filter((x) => x.day >= since).sort((x, y) => ((x.created_at ?? '') < (y.created_at ?? '') ? 1 : -1)));
     setReady(true);
-  }, [db]);
+  }, [db, key]);
   useEffect(() => {
     load();
   }, [load]);
@@ -67,10 +66,10 @@ export function useRecovery() {
   const insert = useCallback(async (table: string, row: Record<string, unknown>) => {
     const [made] = await db.insert<Record<string, unknown>>(table, row).catch(() => [] as Record<string, unknown>[]);
     if (made) return made;
-    writeQ([...readQ(), { table, row }]);
+    const lid = enqueue(key, table, row);
     setPending((n) => n + 1);
-    return { ...row, id: `pendiente-${Date.now()}` };
-  }, [db]);
+    return { ...row, id: lid };
+  }, [db, key]);
 
   const addActivity = useCallback(async (a: Omit<ActivityRow, 'id'>) => {
     const made = (await insert('organiza_activities', { ...a, source: 'manual' })) as ActivityRow;
@@ -78,8 +77,9 @@ export function useRecovery() {
   }, [insert]);
   const removeActivity = useCallback(async (id: string) => {
     setActivities((l) => l.filter((x) => x.id !== id));
-    if (!id.startsWith('pendiente')) await db.remove('organiza_activities', { id });
-  }, [db]);
+    if (!isWaiting(id)) await db.remove('organiza_activities', { id });
+    else if (drop(key, id)) setPending((n) => Math.max(0, n - 1));
+  }, [db, key]);
   const saveHealth = useCallback(async (rows: Record<string, unknown>[]) => {
     let n = 0;
     for (const r of rows) if (await db.upsert('organiza_activities', r, 'owner_id,external_id').catch(() => false)) n++;

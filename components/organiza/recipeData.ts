@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useDb } from '@/components/organiza/db';
+import { seedOnce } from '@/components/organiza/offlineQueue';
 import { useSpace } from '@/components/organiza/space';
 
 /**
@@ -237,31 +238,17 @@ const SEEDED = (space: string) => `organiza-recetas-de-fabrica:${space}`;
 
 export function useRecipes() {
   const db = useDb();
-  const { space } = useSpace();
+  const { space, userId } = useSpace();
   const [rows, setRows] = useState<Recipe[]>([]);
   const [ready, setReady] = useState(false);
 
   const load = useCallback(async () => {
-    let r = await db.select<Recipe>('organiza_recipes', { space });
     // La primera vez: las recetas de fábrica (si las borras todas, no vuelven).
-    let seeded = false;
-    try {
-      seeded = !!localStorage.getItem(SEEDED(space));
-    } catch {}
-    if (!r.length && !seeded) {
-      const made = await db.insert<Recipe>('organiza_recipes', DEFAULT_RECIPES.map((x, i) => ({ ...x, space, sort: i })));
-      r = made;
-      try {
-        localStorage.setItem(SEEDED(space), '1');
-      } catch {}
-    } else if (r.length) {
-      try {
-        localStorage.setItem(SEEDED(space), '1');
-      } catch {}
-    }
+    const r = await seedOnce(SEEDED(space), userId ?? 'local', await db.select<Recipe>('organiza_recipes', { space }), () =>
+      db.insert<Recipe>('organiza_recipes', DEFAULT_RECIPES.map((x, i) => ({ ...x, space, sort: i }))));
     setRows(r.sort((a, b) => a.sort - b.sort || a.title.localeCompare(b.title, 'es')));
     setReady(true);
-  }, [db, space]);
+  }, [db, space, userId]);
   useEffect(() => {
     load();
   }, [load]);

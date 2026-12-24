@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDb } from '@/components/organiza/db';
+import { drop, enqueue, flush, isWaiting, seedOnce } from '@/components/organiza/offlineQueue';
 import { useSpace } from '@/components/organiza/space';
 
 /**
@@ -390,23 +391,8 @@ export function lastTime(logs: WorkoutLog[], name: string, before?: string): { d
 
 /** Entrenos que no se pudieron subir (sin conexión): quedan en el equipo y se suben solos al volver. */
 const PENDING = (uid: string, space: string) => `wp-pending-logs:${uid}:${space}`;
-const readPending = (k: string): Omit<WorkoutLog, 'id'>[] => {
-  try {
-    return JSON.parse(localStorage.getItem(k) ?? '[]');
-  } catch {
-    return [];
-  }
-};
-const writePending = (k: string, v: Omit<WorkoutLog, 'id'>[]) => {
-  try {
-    if (v.length) localStorage.setItem(k, JSON.stringify(v));
-    else localStorage.removeItem(k);
-  } catch {}
-};
 
 const SEEDED = (space: string) => `workout-pro-de-fabrica:${space}`;
-// Si dos pantallas abren Workout Pro a la vez la primera vez, el plan de fábrica se crea UNA sola vez.
-const seeding = new Map<string, Promise<Routine[]>>();
 
 export function useWorkoutPro() {
   const db = useDb();
@@ -420,28 +406,11 @@ export function useWorkoutPro() {
 
   const load = useCallback(async () => {
     // Primero sube lo que quedó pendiente sin conexión.
-    const pk = PENDING(uid, space);
-    const waiting = readPending(pk);
-    if (waiting.length) {
-      const still: Omit<WorkoutLog, 'id'>[] = [];
-      for (const p of waiting) if (!(await db.insert<WorkoutLog>('organiza_workout_logs', { ...p, space }))[0]) still.push(p);
-      writePending(pk, still);
-    }
-    let r = await db.select<Routine>('organiza_routines', { space });
-    let seeded = false;
-    try {
-      seeded = !!localStorage.getItem(SEEDED(space));
-    } catch {}
+    const still = await flush(PENDING(uid, space), (t, row) => db.insert(t, { ...row, space }), db.remove, 'organiza_workout_logs');
     // La primera vez: el plan de fábrica (si borras todas, no vuelven).
-    if (!r.length && !seeded) {
-      const k = `${uid}:${space}`;
-      if (!seeding.has(k)) seeding.set(k, db.insert<Routine>('organiza_routines', DEFAULT_ROUTINES.map((x, i) => ({ ...x, space, sort: i }))));
-      r = [...(await seeding.get(k)!)];
-    }
-    try {
-      localStorage.setItem(SEEDED(space), '1');
-    } catch {}
-    const l = await db.select<WorkoutLog>('organiza_workout_logs', { space });
+    const r = await seedOnce(SEEDED(space), uid, await db.select<Routine>('organiza_routines', { space }), () =>
+      db.insert<Routine>('organiza_routines', DEFAULT_ROUTINES.map((x, i) => ({ ...x, space, sort: i }))));
+    const l = [...still.map((p) => ({ ...p.row, id: p.lid }) as unknown as WorkoutLog), ...(await db.select<WorkoutLog>('organiza_workout_logs', { space }))];
     const [p] = await db.select<{ training?: Training; body?: string | null }>('organiza_prefs', { owner_id: uid });
     setRoutines(r.sort((a, b) => a.sort - b.sort));
     setLogs(l.sort((a, b) => (a.day < b.day ? 1 : -1)));
@@ -487,16 +456,16 @@ export function useWorkoutPro() {
       setLogs((l) => [made, ...l]);
       return { log: made, pending: false };
     }
-    const pk = PENDING(uid, space);
-    writePending(pk, [...readPending(pk), p]);
-    setLogs((l) => [{ ...p, id: `pendiente-${Date.now()}` } as WorkoutLog, ...l]);
+    const lid = enqueue(PENDING(uid, space), 'organiza_workout_logs', { ...p, space });
+    setLogs((l) => [{ ...p, id: lid } as WorkoutLog, ...l]);
     return { log: null, pending: true };
   }, [db, space, uid]);
 
   const removeLog = useCallback(async (id: string) => {
     setLogs((l) => l.filter((x) => x.id !== id));
-    await db.remove('organiza_workout_logs', { id });
-  }, [db]);
+    if (isWaiting(id)) drop(PENDING(uid, space), id); // guardado sin internet: también sale de la cola del equipo
+    else await db.remove('organiza_workout_logs', { id });
+  }, [db, space, uid]);
 
   const counts = useMemo(() => muscleCounts(logs), [logs]);
   return { routines, logs, training, body, ready, counts, saveTraining, addRoutine, patchRoutine, removeRoutine, addLog, removeLog, reload: load };
