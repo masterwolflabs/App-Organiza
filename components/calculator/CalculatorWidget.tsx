@@ -18,6 +18,7 @@ import {
 import { createPortal } from 'react-dom';
 import { CalculatorConverter } from '@/components/calculator/CalculatorConverter';
 import { evaluateMathExpression } from '@/utils/mathExpression';
+import { isPureArithmetic, tokenizeVoiceTranscript } from '@/utils/voiceMath';
 import { authFetch } from '@/lib/authFetch';
 
 type Operator = '+' | '-' | '×' | '÷' | '^' | 'yroot' | null;
@@ -116,47 +117,6 @@ function factorial(n: number): number {
   let result = 1;
   for (let i = 2; i <= n; i++) result *= i;
   return result;
-}
-
-// Normalizes a Spanish voice transcript by mapping spoken operator words to
-// symbols and small spoken numbers to digits. Chrome's es-CL recognition
-// usually already numeralizes digits on its own; this is a best-effort
-// fallback plus the operator-word mapping every phrase needs regardless.
-const NUMBER_WORDS: Record<string, string> = {
-  cero: '0', uno: '1', una: '1', dos: '2', tres: '3', cuatro: '4', cinco: '5',
-  seis: '6', siete: '7', ocho: '8', nueve: '9', diez: '10', once: '11', doce: '12',
-  trece: '13', catorce: '14', quince: '15', veinte: '20', treinta: '30',
-  cuarenta: '40', cincuenta: '50', sesenta: '60', setenta: '70', ochenta: '80', noventa: '90',
-  cien: '100', cientos: '100',
-};
-
-function normalizeVoiceText(transcript: string): string {
-  let text = ` ${transcript.toLowerCase().trim()} `;
-  text = text
-    .replace(/\bpor ciento\b/g, ' % ')
-    .replace(/\bmás\b|\bmas\b|\bsumar\b/g, ' + ')
-    .replace(/\bmenos\b|\brestar\b/g, ' - ')
-    .replace(/\bmultiplicado por\b|\bpor\b|\bveces\b/g, ' * ')
-    .replace(/\bdividido por\b|\bdividido entre\b|\bdividido\b|\bentre\b/g, ' / ')
-    .replace(/\bigual a\b|\bigual\b|\bresultado\b/g, ' = ')
-    .replace(/\bcoma\b|\bpunto\b/g, '.');
-
-  for (const [word, digit] of Object.entries(NUMBER_WORDS)) {
-    text = text.replace(new RegExp(`\\b${word}\\b`, 'g'), digit);
-  }
-  return text;
-}
-
-function tokenizeVoiceTranscript(transcript: string): string[] {
-  return normalizeVoiceText(transcript).match(/(\d+\.?\d*|\.\d+|[+\-*/=%])/g) ?? [];
-}
-
-// True when the dictated phrase is nothing but numbers/operators once
-// normalized — the fast, free, local path. Anything with leftover words
-// (a worded problem, unfamiliar vocabulary) falls back to the AI solver.
-function isPureArithmetic(transcript: string): boolean {
-  const stripped = normalizeVoiceText(transcript).replace(/[\d.\s+\-*/=%]/g, '');
-  return stripped.length === 0;
 }
 
 interface EvalResult {

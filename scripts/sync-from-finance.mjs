@@ -50,6 +50,7 @@ const AUTO = {
   'utils/databases.ts': 'utils/databases.ts',
   'utils/notionFormula.ts': 'utils/notionFormula.ts',
   'utils/mathExpression.ts': 'utils/mathExpression.ts',
+  'utils/voiceMath.ts': 'utils/voiceMath.ts',
   'utils/formatters.ts': 'utils/formatters.ts',
   'utils/privacy.ts': 'utils/privacy.ts',
   'utils/theme.ts': 'utils/theme.ts',
