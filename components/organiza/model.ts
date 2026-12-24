@@ -70,6 +70,8 @@ export type Item = {
   description: string;
   alarm: AlarmKind;
   alarm_before: number;
+  /** Sonido propio de esta acción (2026-12-23). null = el general de Ajustes. */
+  sound?: string | null;
   focus: boolean;
   modules: Module[];
   sort: number;

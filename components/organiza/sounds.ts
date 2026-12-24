@@ -141,7 +141,11 @@ function phrase(c: AudioContext, s: Sound, at: number) {
   return t - at;
 }
 
-const find = (k: SoundKind, id?: string) => soundsOf(k).find((s) => s.id === (id ?? getSound(k))) ?? factoryOf(k)[0];
+/** Si el sonido propio de una acción ya no existe (borrado, de otra cuenta), suena el general. */
+const find = (k: SoundKind, id?: string | null) => {
+  const all = soundsOf(k);
+  return (id ? all.find((s) => s.id === id) : undefined) ?? all.find((s) => s.id === getSound(k)) ?? factoryOf(k)[0];
+};
 
 /** Archivo propio ya decodificado (se baja una vez por sesión). */
 const buffers = new Map<string, Promise<AudioBuffer | null>>();
@@ -181,7 +185,7 @@ function playBuffer(c: AudioContext, b: AudioBuffer, loop: boolean, onEnd?: () =
 }
 
 /** Suena una vez (notificaciones). Devuelve cómo pararlo; `onEnd` avisa cuando terminó. */
-export function playOnce(k: SoundKind, id?: string, onEnd?: () => void): () => void {
+export function playOnce(k: SoundKind, id?: string | null, onEnd?: () => void): () => void {
   let stopped = false;
   let halt: (() => void) | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -213,7 +217,7 @@ export function playOnce(k: SoundKind, id?: string, onEnd?: () => void): () => v
 }
 
 /** Suena en bucle hasta que se llama a la función que devuelve (o hasta `max` segundos). */
-export function playLoop(k: SoundKind, id?: string, max = 60): () => void {
+export function playLoop(k: SoundKind, id?: string | null, max = 60): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const until = Date.now() + max * 1000;

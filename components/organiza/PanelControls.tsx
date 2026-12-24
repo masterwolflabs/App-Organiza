@@ -164,12 +164,12 @@ export const AlarmPicker: React.FC<{ value: AlarmKind; onChange: (v: AlarmKind) 
  * Arriba van los sonidos propios de la cuenta (🎵 Tuyo). Con `manage` (Configuración → Sonidos) además se
  * suben, renombran y borran (Daily sonidos-subir-propios, 2026-11-11).
  */
-export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?: boolean }> = ({ kind, manage = false, startOpen = false }) => {
+export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?: boolean; /** El sonido de UNA acción (null = el general). Sin esto, se elige el general. */ own?: { value: string | null; onChange: (id: string | null) => void } }> = ({ kind, manage = false, startOpen = false, own }) => {
   const { userId } = useSpace();
   const confirm = useConfirm();
   const ask2 = useAsk();
   const [open, setOpen] = useState(startOpen);
-  const [sel, setSel] = useState(() => getSound(kind));
+  const [general, setSel] = useState(() => getSound(kind));
   const stop = useRef<(() => void) | null>(null);
   const file = useRef<HTMLInputElement>(null);
   const [, bump] = useState(0);
@@ -191,6 +191,10 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
   }, [userId]);
   const all = soundsOf(kind);
   const list = arrange(all);
+  // En una acción: su propio sonido si todavía existe; si no, el general.
+  const mine = own?.value && all.some((s) => s.id === own.value) ? own.value : null;
+  const sel = own ? mine : general;
+  const nameOf = (id: string | null) => all.find((s) => s.id === id)?.label ?? factoryOf(kind)[0].label;
   const removed = hiddenCount(all.map((s) => s.id));
   const factoryDefault = factoryOf(kind)[0].id;
   const [perm, setPerm] = useState<NotifState>('unsupported');
@@ -217,9 +221,10 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
   };
   const choose = (id: string) => {
     void ask();
+    countUse(id);
+    if (own) return own.onChange(id);
     setSel(id);
     setSound(kind, id);
-    countUse(id);
   };
   const upload = async (f: File | undefined) => {
     if (!f || !userId) return;
@@ -244,8 +249,9 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
     if (!(await confirm({ title: '¿Seguro que quieres eliminar este sonido?', message: 'Sale de TU lista (no de la de los demás). Lo puedes restaurar abajo, en «Restaurar eliminados».', confirmLabel: 'Sí, eliminar', tone: 'danger' }))) return;
     hush();
     hideSound(id);
+    if (mine === id) own?.onChange(null);
     // Si era el elegido, queda el primero de tu lista.
-    if (sel === id) {
+    if (general === id) {
       const next = arrange(soundsOf(kind))[0]?.id ?? factoryDefault;
       setSel(next);
       setSound(kind, next);
@@ -254,8 +260,8 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
   return (
     <div className="overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
       <button type="button" onClick={() => { setOpen((v) => !v); if (open) hush(); }} className="flex w-full items-center justify-between px-3 py-2.5 text-sm">
-        <span className="font-semibold text-white">{kind === 'alarma' ? 'Sonido de alarma' : 'Sonido de notificación'}</span>
-        <span className="flex items-center gap-1 text-zinc-400">{list.find((s) => s.id === sel)?.label}<ChevronRight className={`h-4 w-4 transition-transform ${open ? 'rotate-90' : ''}`} /></span>
+        <span className="font-semibold text-white">{own ? 'Sonido de esta acción' : kind === 'alarma' ? 'Sonido de alarma' : 'Sonido de notificación'}</span>
+        <span className="flex items-center gap-1 text-zinc-400">{own && !mine ? `El general · ${nameOf(general)}` : nameOf(sel)}<ChevronRight className={`h-4 w-4 transition-transform ${open ? 'rotate-90' : ''}`} /></span>
       </button>
       {open && (
         <ul className="border-t border-white/10">
@@ -269,8 +275,21 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
               {err && <p className="px-3 pb-2 text-xs text-rose-300">{err}</p>}
             </li>
           )}
+          {own && (
+            <li className={`flex items-center ${mine ? '' : 'bg-sky-500/10'}`}>
+              <button type="button" onClick={() => listen(general)} aria-label={`${playing === general ? 'Parar' : 'Escuchar'} el general`} className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/[0.05]">
+                <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ring-1 ${playing === general ? 'bg-sky-600 text-[#fff] ring-sky-500' : 'text-zinc-300 ring-white/15'}`}>{playing === general ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}</span>
+                <span className="min-w-0"><b className="block font-semibold text-white">Usar el general</b><span className="block truncate text-xs text-zinc-500">{nameOf(general)} · se cambia en Ajustes</span></span>
+              </button>
+              {mine ? (
+                <button type="button" onClick={() => own.onChange(null)} aria-label="Elegir el general" className="mx-1.5 shrink-0 rounded-full px-3 py-1 text-xs font-semibold text-zinc-200 ring-1 ring-white/15 hover:bg-white/10 hover:text-white">Elegir</button>
+              ) : (
+                <span className="mx-1.5 inline-flex shrink-0 items-center gap-1 px-1.5 text-xs font-semibold text-sky-300"><Check className="h-3.5 w-3.5" /> Elegido</span>
+              )}
+            </li>
+          )}
           {list.map((s, i) => (
-            <li key={s.id} className={`flex items-center ${i || manage ? 'border-t border-white/[0.06]' : ''} ${sel === s.id ? 'bg-sky-500/10' : ''}`}>
+            <li key={s.id} className={`flex items-center ${i || manage || own ? 'border-t border-white/[0.06]' : ''} ${sel === s.id ? 'bg-sky-500/10' : ''}`}>
               <button type="button" onClick={() => listen(s.id)} aria-label={`${playing === s.id ? 'Parar' : 'Escuchar'} ${s.label}`} className="flex min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/[0.05]">
                 <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full ring-1 ${playing === s.id ? 'bg-sky-600 text-[#fff] ring-sky-500' : 'text-zinc-300 ring-white/15'}`}>{playing === s.id ? <Square className="h-3 w-3 fill-current" /> : <Play className="h-3 w-3 fill-current" />}</span>
                 <span className="truncate">{s.label}</span>
@@ -302,7 +321,7 @@ export const SoundList: React.FC<{ kind: SoundKind; manage?: boolean; startOpen?
             </li>
           )}
           <li className="border-t border-white/10 px-3 py-2 text-[11px] leading-relaxed text-zinc-500">
-            Los que más usas salen primero. La elección se guarda en este dispositivo; tu lista y tus sonidos subidos, en tu cuenta.
+            Los que más usas salen primero. {own ? 'Este sonido es solo de esta acción y queda en tu cuenta.' : 'La elección se guarda en este dispositivo; tu lista y tus sonidos subidos, en tu cuenta.'}
             {manage && ' Con Master Planner cerrada, la notificación del sistema suena con el sonido del teléfono o del computador: los tuyos suenan con Master Planner abierta.'}
           </li>
         </ul>

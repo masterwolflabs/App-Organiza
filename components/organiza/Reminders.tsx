@@ -115,8 +115,8 @@ export const Reminders: React.FC = () => {
         void notify(`${iconText(i.icon)} ${i.title}`.trim(), body, kind === 'alarma');
         if (kind === 'alarma') setRinging(i);
         else {
-          playOnce('notificacion');
-          countUse(getSound('notificacion'));
+          playOnce('notificacion', i.sound);
+          countUse(i.sound || getSound('notificacion'));
         }
       }
     };
@@ -128,8 +128,8 @@ export const Reminders: React.FC = () => {
   // La alarma suena en bucle hasta que la cierras (máximo 1 minuto).
   useEffect(() => {
     if (!ringing) return;
-    countUse(getSound('alarma'));
-    return playLoop('alarma');
+    countUse(ringing.sound || getSound('alarma'));
+    return playLoop('alarma', ringing.sound);
   }, [ringing]);
 
   if (!ringing) return null;

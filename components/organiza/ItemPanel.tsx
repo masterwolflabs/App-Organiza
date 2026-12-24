@@ -222,7 +222,7 @@ export const ItemPanel: React.FC<{ item: Item; h: ReturnType<typeof useHorario>;
               )}
 </>) },
               { id: 'aviso', tour: 'hab-aviso', help: 'Cómo te avisa: nada, una notificación corta o una alarma que suena hasta que la cierras. «¿Cuánto antes?» = minutos antes de la hora.', title: '🔔 Aviso y sonido', body: (<>
-              <AlarmPicker value={item.alarm} onChange={(alarm) => set({ alarm })} />
+              <AlarmPicker value={item.alarm} onChange={(alarm) => alarm !== item.alarm && set({ alarm, sound: null })} />
               {item.alarm !== 'no' && (
                 <>
                   <div>
@@ -236,7 +236,7 @@ export const ItemPanel: React.FC<{ item: Item; h: ReturnType<typeof useHorario>;
                       </label>
                     </div>
                   </div>
-                  <SoundList kind={item.alarm === 'alarma' ? 'alarma' : 'notificacion'} />
+                  <SoundList key={`${item.id}:${item.alarm}`} kind={item.alarm === 'alarma' ? 'alarma' : 'notificacion'} own={{ value: item.sound ?? null, onChange: (sound) => void set({ sound }) }} />
                 </>
               )}
 </>) },
