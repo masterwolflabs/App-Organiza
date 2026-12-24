@@ -243,10 +243,19 @@ export function logistics(target: { id?: string; start: Date; end: Date; mode: E
 
 /* ── Columnas para eventos que se cruzan (vista semana / día) ───────── */
 
-export type Placed = Occurrence & { col: number; cols: number };
-export function layoutDay(occ: Occurrence[]): Placed[] {
-  const placed: Placed[] = [];
-  let group: Placed[] = [];
+/** Lo que se ve de un evento en un día: si cruza la medianoche, cada día muestra su parte. `whole` es el evento entero. */
+export type Segment = Occurrence & { whole: Occurrence };
+export function daySegments(occ: Occurrence[], day: Date): Segment[] {
+  const next = addDays(day, 1);
+  return occ
+    .filter((o) => sameDay(o.start, day) || (o.start < day && o.end > day))
+    .map((o) => ({ ...o, start: o.start < day ? day : o.start, end: o.end > next ? next : o.end, whole: o }));
+}
+
+export type Placed<T extends Occurrence = Occurrence> = T & { col: number; cols: number };
+export function layoutDay<T extends Occurrence>(occ: T[]): Placed<T>[] {
+  const placed: Placed<T>[] = [];
+  let group: Placed<T>[] = [];
   let groupEnd = 0;
   const flush = () => {
     const cols = Math.max(1, ...group.map((g) => g.col + 1));
@@ -260,7 +269,7 @@ export function layoutDay(occ: Occurrence[]): Placed[] {
     const used = new Set(group.filter((g) => Math.max(g.end.getTime(), g.start.getTime() + 20 * 60_000) > s).map((g) => g.col));
     let col = 0;
     while (used.has(col)) col++;
-    const p: Placed = { ...o, col, cols: 1 };
+    const p: Placed<T> = { ...o, col, cols: 1 };
     group.push(p);
     placed.push(p);
     groupEnd = Math.max(groupEnd, e);

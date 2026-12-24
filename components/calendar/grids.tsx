@@ -3,7 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, MapPin, Repeat, Video } from 'lucide-react';
 import {
-  addDays, atMinutes, colorOf, DAY, fmtTime, labelOf, layoutDay, minutesOf, sameDay, startOfDay, startOfWeek, WEEKDAYS,
+  addDays, atMinutes, colorOf, daySegments, DAY, fmtTime, labelOf, layoutDay, minutesOf, sameDay, startOfDay, startOfWeek, WEEKDAYS,
   type CalEvent, type Occurrence,
 } from './model';
 
@@ -37,7 +37,7 @@ function Chip({ o, warned, compact }: { o: Occurrence; warned: boolean; compact?
 type Drag =
   | { type: 'create'; day: number; a: number; b: number }
   | { type: 'move'; o: Occurrence; grabMin: number; day: number; min: number; moved: boolean }
-  | { type: 'resize'; o: Occurrence; min: number };
+  | { type: 'resize'; o: Occurrence; min: number; from: number };
 
 export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
   days: Date[];
@@ -71,7 +71,7 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
   const allDay = p.occ.filter((o) => o.ev.all_day || o.end.getTime() - o.start.getTime() >= DAY);
   const timed = p.occ.filter((o) => !allDay.includes(o));
   const byDay = useMemo(
-    () => days.map((d) => layoutDay(timed.filter((o) => sameDay(o.start, d)))),
+    () => days.map((d) => layoutDay(daySegments(timed, d))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [p.occ, firstDay, days.length],
   );
@@ -107,7 +107,8 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
         if (!d.moved) return p.onOpen(d.o);
         const start = atMinutes(days[d.day], d.min);
         p.onChange(d.o, start, new Date(start.getTime() + (d.o.end.getTime() - d.o.start.getTime())));
-      } else p.onChange(d.o, d.o.start, atMinutes(startOfDay(d.o.start), d.min));
+      } else if (d.min === d.from) p.onOpen(d.o); // tocar el borde sin arrastrar no cambia la hora
+      else p.onChange(d.o, d.o.start, atMinutes(startOfDay(d.o.start), d.min));
     };
     // The finger started scrolling instead of dragging: drop it, create nothing.
     const cancel = () => { dragRef.current = null; setDrag(null); };
@@ -216,7 +217,9 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
                     const resizing = drag?.type === 'resize' && drag.o.key === o.key ? drag.min : null;
                     const h = Math.max(18, (((resizing ?? endMin) - minutesOf(o.start)) / 60) * HOUR_PX - 2);
                     const c = colorOf(o.ev);
-                    const editable = p.canEdit(o.ev);
+                    // La parte de la mañana de algo que partió ayer: se ve y se abre, pero se mueve desde su inicio.
+                    const tail = o.whole.start < d;
+                    const editable = p.canEdit(o.ev) && !tail;
                     const tight = h < 34;
                     return (
                       <div
@@ -235,11 +238,11 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
                           if (e.button !== 0) return;
                           e.stopPropagation();
                           if (!editable) return;
-                          setDrag({ type: 'move', o, grabMin: at(e).min - minutesOf(o.start), day: i, min: minutesOf(o.start), moved: false });
+                          setDrag({ type: 'move', o: o.whole, grabMin: at(e).min - minutesOf(o.start), day: i, min: minutesOf(o.start), moved: false });
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          if (!editable) p.onOpen(o);
+                          if (!editable) p.onOpen(o.whole);
                         }}
                       >
                         <div className={tight ? 'flex gap-1' : ''}>
@@ -248,7 +251,7 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
                             <span className="truncate">{o.ev.title || 'Sin título'}</span>
                           </div>
                           <div className="flex min-w-0 items-center gap-1 text-white/55">
-                            <span className="shrink-0 tabular-nums">{fmtTime(o.start)}{!tight && ` – ${fmtTime(o.end)}`}</span>
+                            <span className="shrink-0 tabular-nums">{tail ? `hasta ${fmtTime(o.whole.end)}` : <>{fmtTime(o.start)}{!tight && ` – ${fmtTime(o.whole.end)}`}</>}</span>
                             {o.ev.mode === 'online' && <Video className="h-2.5 w-2.5 shrink-0" />}
                             {o.ev.mode === 'presencial' && o.ev.location && !tight && (
                               <span className="flex min-w-0 items-center gap-0.5"><MapPin className="h-2.5 w-2.5 shrink-0" /><span className="truncate">{o.ev.location}</span></span>
@@ -262,7 +265,7 @@ export function TimeGrid({ days, startMin, dayNote, ...p }: GridProps & {
                             style={{ background: `linear-gradient(transparent, ${c}66)` }}
                             onPointerDown={(e) => {
                               e.stopPropagation();
-                              setDrag({ type: 'resize', o, min: endMin });
+                              setDrag({ type: 'resize', o: o.whole, min: endMin, from: endMin });
                             }}
                           />
                         )}
