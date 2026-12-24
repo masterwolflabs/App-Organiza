@@ -417,7 +417,7 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
           </div>
         )}
         {cal.status === 'error' ? (
-          <p className="m-6 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">No se pudo leer el calendario. Recarga la página.</p>
+          <p className="m-6 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">No se pudo leer el calendario. Revisa tu conexión: se vuelve a intentar solo.</p>
         ) : view === 'month' ? (
           <>
           <FreeDays month={cursor} occ={occ} />

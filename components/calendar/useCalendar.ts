@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabaseClient';
 import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
@@ -29,15 +30,31 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
   const [dir, setDir] = useState<Directory>({ users: [], people: [], clients: [], apps: [NUBE] });
   const userIdRef = useRef<string | null>(null);
   userIdRef.current = userId;
+  const spaceRef = useRef(space);
+  spaceRef.current = space;
   const range = useRef({ from, to });
   range.current = { from, to };
+  /** Lo que ya está en pantalla: con un corte se deja; si es otra semana, se avisa. */
+  const shown = useRef('');
 
   useEffect(() => {
     if (!enabled) return;
+    let alive = true;
+    const pause = (tries: number) => new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** tries, 15_000)));
     (async () => {
-      const { data } = await supabase.auth.getUser();
-      if (!data.user) return setStatus('signed-out');
-      setUserId(data.user.id);
+      // Un corte no es «sin sesión»: se espera y se vuelve a preguntar.
+      let user = null;
+      for (let tries = 0; !user; tries++) {
+        const { data, error } = await supabase.auth.getUser();
+        if (!alive) return;
+        user = data.user;
+        if (user) break;
+        if (!isAuthRetryableFetchError(error)) return setStatus('signed-out');
+        setStatus('error');
+        await pause(tries);
+        if (!alive) return;
+      }
+      setUserId(user.id);
       const [mw, users, people, clients, apps] = await Promise.all([
         supabase.rpc('is_mw_member'),
         supabase.from('profiles').select('id, "displayName", "avatarUrl"'),
@@ -56,6 +73,7 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
         apps: [NUBE, ...((apps.data ?? []) as CalApp[]).filter((a) => a.slug !== 'mi-app')],
       });
     })();
+    return () => { alive = false; };
   }, [enabled]);
 
   const load = useCallback(async () => {
@@ -66,11 +84,14 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
       .or(`rrule.not.is.null,and(ends_at.gte.${f.toISOString()},starts_at.lt.${t.toISOString()})`)
       .eq('space', space)
       .neq('status', 'cancelado');
-    if (error) return setStatus('error');
+    if (spaceRef.current !== space || range.current.from.getTime() !== f.getTime() || range.current.to.getTime() !== t.getTime()) return; // ya se mira otra fecha
+    const key = `${space}-${f.getTime()}-${t.getTime()}`;
+    if (error) return setStatus(shown.current === key ? 'ready' : 'error');
     // Lo rechazado desaparece; lo que aún no responde se ve como tentativo.
     const { data: mine } = await supabase.from('organiza_invites').select('event_id, status').neq('status', 'aceptada');
     const answers = new Map(((mine ?? []) as { event_id: string; status: string }[]).filter((x) => (data ?? []).some((e) => e.id === x.event_id && e.owner_id !== userIdRef.current)).map((x) => [x.event_id, x.status]));
     const next = ((data ?? []) as CalEvent[]).filter((e) => answers.get(e.id) !== 'rechazada').map((e) => (answers.get(e.id) === 'pendiente' ? { ...e, status: 'tentativo' as const } : e));
+    shown.current = key;
     setEvents((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next)); // nada cambió: no se repinta
     setStatus('ready');
   }, [space]);
