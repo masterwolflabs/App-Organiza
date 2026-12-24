@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { ActiveSession } from '@/types/auth';
 import { Note, NoteCategory, NoteMember, NoteRole, NoteShareLink, NoteShareRole, ViewMode } from '@/types/notes';
 import { ChatScope, appMatches, sendAppFor } from '@/utils/chatScope';
+import { readLink } from '@/utils/readLink';
 import { useSupabaseCollection } from '@/utils/useSupabaseCollection';
 import { DEFAULT_NOTE_CATEGORIES, NoteImageStore, NoteInput, randomToken } from '@/utils/notes';
 
@@ -48,27 +49,31 @@ export function useNotesSystem(session: ActiveSession, ownerScope: string, viewM
   const ownIds = useMemo(() => new Set(ownItems.map((n) => n.id)), [ownItems]);
 
   const loadSharing = useCallback(async () => {
-    const [{ data: members }, { data: links }] = await Promise.all([
-      supabase.from('note_members').select('*'),
-      supabase.from('note_share_links').select('*').eq('revoked', false),
+    // Con un corte insiste: si se tomara como vacío, las notas compartidas desaparecerían de la lista.
+    const [rows, links] = await Promise.all([
+      readLink<NoteMember[]>(() => supabase.from('note_members').select('*')),
+      readLink<NoteShareLink[]>(() => supabase.from('note_share_links').select('*').eq('revoked', false)),
     ]);
-    const rows = (members ?? []) as NoteMember[];
+    if (links) setShareLinks(links);
+    if (!rows) return;
     setMemberRows(rows);
-    setShareLinks((links ?? []) as NoteShareLink[]);
 
     const mine = rows.filter((m) => m.userId === session.userId);
     if (mine.length === 0) {
       setShared([]);
       return;
     }
-    const { data: notes } = await supabase
-      .from('notes')
-      .select('*')
-      .in(
-        'id',
-        mine.map((m) => m.noteId)
-      );
-    const byId = new Map(((notes ?? []) as Note[]).map((n) => [n.id, n]));
+    const notes = await readLink<Note[]>(() =>
+      supabase
+        .from('notes')
+        .select('*')
+        .in(
+          'id',
+          mine.map((m) => m.noteId)
+        )
+    );
+    if (!notes) return;
+    const byId = new Map(notes.map((n) => [n.id, n]));
     setShared(
       mine
         .map((m) => ({ note: byId.get(m.noteId), role: m.role }))
@@ -289,12 +294,11 @@ export function useNotesSystem(session: ActiveSession, ownerScope: string, viewM
     return data as string;
   };
 
-  /** A note referenced from somewhere else (e.g. a chat card) that may not be in local state yet. */
-  const fetchNote = async (noteId: string): Promise<Note | null> => {
+  /** A note referenced from somewhere else (e.g. a chat card) that may not be in local state yet. Con un corte insiste (null = no existe o sin acceso). */
+  const fetchNote = async (noteId: string, onCut?: () => void): Promise<Note | null> => {
     const local = findNote(noteId);
     if (local) return local;
-    const { data } = await supabase.from('notes').select('*').eq('id', noteId).maybeSingle();
-    return (data as Note) ?? null;
+    return (await readLink<Note>(() => supabase.from('notes').select('*').eq('id', noteId).maybeSingle(), undefined, onCut)) ?? null;
   };
 
   return {

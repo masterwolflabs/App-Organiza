@@ -83,7 +83,11 @@ function useNotesState(session: ActiveSession, scope: ChatScope, ownerScope: str
     setOpenNote({ key: ++noteKey.current, id: null, draft: emptyDraft({ category: category ?? null }), role: 'owner' });
   };
   const openNoteById = async (noteId: string) => {
-    const note = await notesSys.fetchNote(noteId);
+    let told = false;
+    const note = await notesSys.fetchNote(noteId, () => {
+      if (!told) showToast('Sin conexión. La nota se abre apenas vuelva internet.');
+      told = true;
+    });
     if (!note) {
       showToast('No tienes acceso a esa nota o ya no existe.');
       return;
@@ -156,7 +160,8 @@ function useNotesState(session: ActiveSession, scope: ChatScope, ownerScope: str
       const found = notes.find((n) => (n.links ?? []).some((l) => l.type === type && l.id === id));
       if (found) return openNoteObj(found, backLabel);
       // The list can be behind (another tab, a save just finished): a record has one note, so ask the database first.
-      const { data } = await supabase.from('notes').select('*').contains('links', [{ type, id }]).is('deletedAt', null).order('updatedAt', { ascending: false }).limit(1);
+      const { data, error } = await supabase.from('notes').select('*').eq('owner_scope', ownerScope).contains('links', JSON.stringify([{ type, id }])).is('deletedAt', null).order('updatedAt', { ascending: false }).limit(1);
+      if (error) return showToast('Sin conexión: no se pudo abrir la nota. Intenta de nuevo cuando vuelva internet.'); // sin saberlo no se abre una nueva: quedarían dos
       const saved = (data as Note[] | null)?.[0];
       if (saved) return setOpenNote({ key: ++noteKey.current, id: saved.id, draft: noteToDraft(saved), role: notesSys.roleOf(saved.id) ?? 'owner', backLabel });
       setOpenNote({ key: ++noteKey.current, id: null, draft: emptyDraft({ title: label, category, body: text ?? '', bodyHtml: start?.html ?? '', ...(start?.color ? { color: start.color } : {}), links: [{ type, id, label }] } as Partial<Draft>), role: 'owner', backLabel });
