@@ -24,6 +24,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { CHAT_SEARCH_EVENT } from '@/utils/chatSearch';
 
 interface GroupDetailsPanelProps {
   conversation: Conversation;
@@ -40,6 +41,11 @@ const PREPARED_ACTIONS = [
 export const GroupDetailsPanel: React.FC<GroupDetailsPanelProps> = ({ conversation, onClose }) => {
   const isGroup = conversation.kind === 'group';
   const bridge = useGroupsBridge();
+  // La búsqueda vive en la conversación: se cierra este panel (en el celular la tapa) y se abre allá.
+  const onBuscar = () => {
+    onClose();
+    window.dispatchEvent(new CustomEvent(CHAT_SEARCH_EVENT, { detail: conversation.id }));
+  };
   const real = Boolean(bridge) && conversation.id.startsWith(GROUP_PREFIX);
   const admin = real && bridge!.isAdmin(conversation.id);
   const [adding, setAdding] = useState(false);
@@ -234,8 +240,8 @@ export const GroupDetailsPanel: React.FC<GroupDetailsPanelProps> = ({ conversati
             ].map((a) => (
               <button
                 key={a.label}
-                onClick={a.label === 'Agregar' ? onAgregar : undefined}
-                title={a.label === 'Agregar' ? 'Agregar personas' : 'Próximamente'}
+                onClick={a.label === 'Agregar' ? onAgregar : a.label === 'Buscar' ? onBuscar : undefined}
+                title={a.label === 'Agregar' ? 'Agregar personas' : a.label === 'Buscar' ? 'Buscar en este chat' : 'Próximamente'}
                 className={`flex flex-col items-center gap-1.5 rounded-xl py-2 hover:bg-zinc-900 ${a.label === 'Agregar' ? 'text-sky-400 hover:text-sky-300' : 'text-zinc-400 hover:text-zinc-200'}`}
               >
                 <span className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-900">

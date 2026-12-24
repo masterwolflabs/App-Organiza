@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChatDisplayMode, Conversation } from '@/types/community';
 import { Avatar } from '@/components/community/Avatar';
 import { EmptyState } from '@/components/community/EmptyState';
@@ -13,11 +13,14 @@ import { AccessRequestCard, SupportAttachmentBubble, useSupportBridge } from '@/
 import { STATUS_LABEL } from '@/utils/support';
 import { useGroupsBridge } from '@/components/community/GroupsBridge';
 import { GROUP_PREFIX } from '@/utils/useChatGroups';
+import { CHAT_SEARCH_EVENT, searchMessages, splitHits } from '@/utils/chatSearch';
 import {
   ArrowLeft,
   ArrowUp,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   Info,
   Loader2,
   Paperclip,
@@ -85,6 +88,16 @@ function formatBubbleTime(iso: string): string {
 function formatPostDate(iso: string): string {
   return new Date(iso).toLocaleDateString('es-CL', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
+
+/** El texto del mensaje, con la palabra buscada pintada. */
+const Hits: React.FC<{ text: string; query: string }> = ({ text, query }) =>
+  query.trim() ? (
+    <>
+      {splitHits(text, query).map((p, i) => (p.hit ? <mark key={i} className="rounded-sm" style={{ background: '#fcd34d', color: '#18181b' }}>{p.text}</mark> : <React.Fragment key={i}>{p.text}</React.Fragment>))}
+    </>
+  ) : (
+    <>{text}</>
+  );
 
 interface ConversationPaneProps {
   conversation: Conversation;
@@ -207,7 +220,54 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
     cancelEdit();
   };
 
+  // 🔎 Buscar en esta conversación. Parte por el mensaje más nuevo, como WhatsApp; al cambiar de chat se cierra sola.
+  const [searchIn, setSearchIn] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [hitId, setHitId] = useState<string | null>(null);
+  const canSearch = !isChannel && !support;
+  const searching = canSearch && searchIn === conversation.id;
+  const activeQuery = searching ? query : '';
+  const hits = useMemo(() => searchMessages(conversation.messages, activeQuery), [conversation.messages, activeQuery]);
+  const found = hitId ? hits.indexOf(hitId) : -1;
+  const hitIndex = found >= 0 ? found : hits.length - 1;
+  const currentHit = hits[hitIndex] ?? null;
+  const openSearch = () => {
+    setQuery('');
+    setHitId(null);
+    setSearchIn(conversation.id);
+  };
+  /** -1 = más antiguo, 1 = más nuevo; al llegar a la punta da la vuelta. */
+  const stepHit = (by: number) => hits.length && setHitId(hits[(hitIndex + by + hits.length) % hits.length]);
+  const searchingRef = useRef(false);
   useEffect(() => {
+    searchingRef.current = searching;
+  }, [searching]);
+  useEffect(() => {
+    if (!canSearch) return;
+    const run = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== conversation.id) return;
+      setQuery('');
+      setHitId(null);
+      setSearchIn(conversation.id);
+    };
+    window.addEventListener(CHAT_SEARCH_EVENT, run);
+    return () => window.removeEventListener(CHAT_SEARCH_EVENT, run);
+  }, [canSearch, conversation.id]);
+  useEffect(() => {
+    const box = scrollRef.current;
+    const el = currentHit && box?.querySelector(`[data-msg="${CSS.escape(currentHit)}"]`);
+    if (!box || !el) return;
+    const b = box.getBoundingClientRect();
+    const m = el.getBoundingClientRect();
+    box.scrollTo({ top: box.scrollTop + m.top - b.top - Math.max(16, (b.height - m.height) / 2) });
+  }, [currentHit]);
+
+  const lastConversation = useRef<string | null>(null);
+  useEffect(() => {
+    const same = lastConversation.current === conversation.id;
+    lastConversation.current = conversation.id;
+    // Un mensaje nuevo no te saca del que estás mirando en la búsqueda.
+    if (same && searchingRef.current) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [conversation.id, conversation.messages.length, conversation.posts?.length]);
 
@@ -289,12 +349,15 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
               <Star className={`h-4 w-4 ${conversation.favorite ? 'fill-current' : ''}`} />
             </button>
           )}
-          {!compact && !isChannel && !support && (
-            <>
-              <button title="Buscar" className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200">
-                <Search className="h-4 w-4" />
-              </button>
-            </>
+          {canSearch && (
+            <button
+              onClick={() => (searching ? setSearchIn(null) : openSearch())}
+              title="Buscar en este chat"
+              aria-label="Buscar en este chat"
+              className={`rounded-lg p-1.5 hover:bg-zinc-800 ${searching ? 'bg-zinc-800 text-sky-400' : 'text-zinc-400 hover:text-zinc-200'}`}
+            >
+              <Search className="h-4 w-4" />
+            </button>
           )}
           {onOpenDetails && (
             <button
@@ -329,6 +392,47 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
           )}
         </div>
       </div>
+
+      {searching && (
+        <div className={`flex items-center gap-1.5 border-b border-zinc-800 py-2 ${compact ? 'px-3' : 'px-5'}`}>
+          <Search className="h-4 w-4 shrink-0 text-zinc-500" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setHitId(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                stepHit(e.shiftKey ? 1 : -1);
+              } else if (e.key === 'Escape') {
+                e.stopPropagation();
+                setSearchIn(null);
+              }
+            }}
+            placeholder="Buscar en este chat"
+            aria-label="Buscar en este chat"
+            className="min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-zinc-500 focus:outline-none sm:text-sm"
+          />
+          {query.trim() && (
+            <span aria-live="polite" className="shrink-0 text-xs tabular-nums text-zinc-400">
+              {hits.length ? `${hits.length - hitIndex} de ${hits.length}` : 'Sin resultados'}
+            </span>
+          )}
+          <button onClick={() => stepHit(-1)} disabled={hits.length < 2} title="Mensaje anterior" aria-label="Mensaje anterior" className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30">
+            <ChevronUp className="h-4 w-4" />
+          </button>
+          <button onClick={() => stepHit(1)} disabled={hits.length < 2} title="Mensaje siguiente" aria-label="Mensaje siguiente" className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200 disabled:opacity-30">
+            <ChevronDown className="h-4 w-4" />
+          </button>
+          <button onClick={() => setSearchIn(null)} title="Cerrar búsqueda" aria-label="Cerrar búsqueda" className="shrink-0 rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Body */}
       {isChannel ? (
@@ -381,7 +485,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                 const own = m.senderId === 'me';
                 const isEditing = editingId === m.id;
                 return (
-                  <div key={m.id} className={`group flex ${own ? 'justify-end' : 'justify-start'}`}>
+                  <div key={m.id} data-msg={m.id} className={`group flex rounded-xl ${own ? 'justify-end' : 'justify-start'} ${m.id === currentHit ? 'bg-amber-400/10 ring-1 ring-amber-400/40' : ''}`}>
                     {own && !isEditing && ((canEdit && !m.audioPath && !m.noteId) || canDelete || canStar) && (
                       <div className="mr-1.5 flex shrink-0 items-center gap-0.5 self-center opacity-0 transition-opacity group-hover:opacity-100">
                         {canStar && (
@@ -457,7 +561,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                             <SupportAttachmentBubble attachment={m.attachment} own={own} />
                             {m.text && (
                               <div className={`whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-sm ${own ? 'rounded-br-md bg-sky-600 text-white' : 'rounded-bl-md bg-[#1c1c20] text-zinc-100'}`}>
-                                {m.text}
+                                <Hits text={m.text} query={activeQuery} />
                               </div>
                             )}
                           </div>
@@ -471,7 +575,7 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                               own ? 'rounded-br-md bg-sky-600 text-white' : 'rounded-bl-md bg-[#1c1c20] text-zinc-100'
                             }`}
                           >
-                            {m.text}
+                            <Hits text={m.text} query={activeQuery} />
                           </div>
                         )}
                         {m.accessRequestId && <AccessRequestCard requestId={m.accessRequestId} />}
