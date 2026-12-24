@@ -14,6 +14,7 @@ type Person = { id: string; name: string };
 
 /** Avisos: invitaciones por responder, notificaciones, disponibilidad compartida y preferencias. */
 export const AvisosView: React.FC = () => {
+  const [heard, setHeard] = useState<Prefs['sound'] | null>(null);
   const a = useAvisos();
   useEffect(() => {
     const t = setTimeout(() => a.readAll(), 1500);
@@ -73,8 +74,12 @@ export const AvisosView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2 px-1 py-2">
             <span className="mr-auto text-sm font-semibold text-white">Sonido</span>
             {SOUNDS.map((s) => (
-              <button key={s.id} type="button" aria-pressed={a.prefs.sound === s.id} onClick={() => { a.setPrefs({ sound: s.id }); playSound(s.id); }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${a.prefs.sound === s.id ? 'bg-sky-600 text-[#fff] ring-sky-500' : 'text-zinc-300 ring-white/15'}`}><Volume2 className="h-3 w-3" /> {s.label}</button>
+              <button key={s.id} type="button" aria-pressed={a.prefs.sound === s.id} aria-label={`Escuchar ${s.label}`} onClick={() => { setHeard(s.id); playSound(s.id); }} className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold ring-1 ${a.prefs.sound === s.id ? 'bg-sky-600 text-[#fff] ring-sky-500' : heard === s.id ? 'bg-white/10 text-white ring-white/30' : 'text-zinc-300 ring-white/15'}`}><Volume2 className="h-3 w-3" /> {s.label}</button>
             ))}
+            {/* Escuchar no elige (Emanuel, 2026-12-23). */}
+            {heard && heard !== a.prefs.sound && (
+              <button type="button" onClick={() => a.setPrefs({ sound: heard })} className="rounded-full bg-amber-400 px-3 py-1 text-xs font-bold text-[#1a1a1a] hover:bg-amber-300">Elegir {SOUNDS.find((s) => s.id === heard)?.label}</button>
+            )}
           </div>
         </div>
       </section>

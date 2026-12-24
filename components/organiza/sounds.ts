@@ -162,13 +162,14 @@ function bufferOf(s: Sound): Promise<AudioBuffer | null> {
   return buffers.get(s.id)!;
 }
 /** Toca un archivo propio por el mismo limitador que los de fábrica. Devuelve cómo pararlo. */
-function playBuffer(c: AudioContext, b: AudioBuffer, loop: boolean) {
+function playBuffer(c: AudioContext, b: AudioBuffer, loop: boolean, onEnd?: () => void) {
   const src = c.createBufferSource();
   src.buffer = b;
   src.loop = loop;
   const g = c.createGain();
   g.gain.value = 0.9;
   src.connect(g).connect(out(c));
+  if (onEnd) src.onended = onEnd;
   src.start(c.currentTime + 0.02);
   return () => {
     try {
@@ -179,20 +180,36 @@ function playBuffer(c: AudioContext, b: AudioBuffer, loop: boolean) {
   };
 }
 
-/** Suena una vez (notificaciones). */
-export function playOnce(k: SoundKind, id?: string) {
+/** Suena una vez (notificaciones). Devuelve cómo pararlo; `onEnd` avisa cuando terminó. */
+export function playOnce(k: SoundKind, id?: string, onEnd?: () => void): () => void {
+  let stopped = false;
+  let halt: (() => void) | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tones = (c: AudioContext, s: Sound) => {
+    timer = setTimeout(() => onEnd?.(), (phrase(c, s, c.currentTime + 0.02) + 0.1) * 1000);
+  };
+  const stop = () => {
+    stopped = true;
+    clearTimeout(timer);
+    halt?.();
+  };
   try {
     const c = ctx();
     const s = find(k, id);
     if (s.url) { // archivo: propio (u:) o del equipo (e:) — los del equipo no tienen tonos y antes sonaban mudos
       // Si el archivo no carga (sin internet, borrado), suena el de fábrica: el aviso nunca queda mudo.
-      void bufferOf(s).then((b) => (b ? playBuffer(c, b, false) : phrase(c, factoryOf(k)[0], c.currentTime + 0.02)));
-      return;
+      void bufferOf(s).then((b) => {
+        if (stopped) return;
+        if (b) halt = playBuffer(c, b, false, onEnd);
+        else tones(c, factoryOf(k)[0]);
+      });
+      return stop;
     }
-    phrase(c, s, c.currentTime + 0.02);
+    tones(c, s);
   } catch {
-    /* sin audio */
+    onEnd?.(); // sin audio
   }
+  return stop;
 }
 
 /** Suena en bucle hasta que se llama a la función que devuelve (o hasta `max` segundos). */
