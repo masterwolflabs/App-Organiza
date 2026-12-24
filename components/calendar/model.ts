@@ -125,6 +125,15 @@ export function rruleToPreset(r: string | null): RepeatPreset {
 
 export const rruleDays = (r: string | null | undefined) => (r ? parseRrule(r).byday : []);
 
+/** Mover una serie a otro día de la semana mueve también los días en que se repite (martes → miércoles). */
+export function shiftRrule(r: string | null, days: number): string | null {
+  if (!r || !days || !/FREQ=WEEKLY/.test(r)) return r;
+  return r.replace(/BYDAY=([^;]+)/, (_, list: string) => `BYDAY=${list.split(',').map((x) => BYDAY[(((BYDAY.indexOf(x.slice(-2)) + days) % 7) + 7) % 7]).join(',')}`);
+}
+/** Los días saltados se corren junto con la serie. */
+export const shiftDays = (list: string[], days: number) => list.map((x) => toDateInput(addDays(fromInputs(x, '00:00'), days)));
+export const daysBetween = (a: Date, b: Date) => Math.round((startOfDay(b).getTime() - startOfDay(a).getTime()) / DAY);
+
 type Rrule = { freq: string; interval: number; byday: string[]; count: number | null; until: Date | null };
 function parseRrule(r: string): Rrule {
   const out: Rrule = { freq: '', interval: 1, byday: [], count: null, until: null };

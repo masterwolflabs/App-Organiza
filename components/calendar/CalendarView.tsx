@@ -9,7 +9,7 @@ import { AreaManager } from './AreaManager';
 import { EventEditor, type Draft } from './EventEditor';
 import { AgendaList, MonthGrid, TimeGrid } from './grids';
 import {
-  addDays, addMonths, DAY, expand, KINDS, logistics, MONTHS, presetToRrule, sameDay, startOfDay, startOfWeek, WEEKDAYS,
+  addDays, addMonths, DAY, daysBetween, expand, KINDS, logistics, MONTHS, presetToRrule, sameDay, shiftDays, shiftRrule, startOfDay, startOfWeek, WEEKDAYS,
   type CalEvent, type EventMode, type Occurrence,
 } from './model';
 import { clashes, freeHours, useOrganiza } from './organiza';
@@ -187,8 +187,10 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
     // A recurring occurrence drags its whole series by the same amount.
     const ds = start.getTime() - o.start.getTime();
     const de = end.getTime() - o.end.getTime();
+    const days = daysBetween(o.start, start);
     cal.save({
       id: o.ev.id,
+      ...(o.ev.rrule && days ? { rrule: shiftRrule(o.ev.rrule, days), exdates: shiftDays(o.ev.exdates ?? [], days) } : {}),
       starts_at: new Date(new Date(o.ev.starts_at).getTime() + ds).toISOString(),
       ends_at: new Date(new Date(o.ev.ends_at).getTime() + de).toISOString(),
     });
