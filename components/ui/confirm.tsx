@@ -40,9 +40,14 @@ export const ConfirmProvider: React.FC<{ children: React.ReactNode }> = ({ child
   useEffect(() => {
     if (!pending) return;
     if (!pending.input) okRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close(pending.input ? null : false);
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Primero que nadie y sin dejar pasar la tecla: Escape cierra solo la pregunta, no lo que está detrás.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      close(pending.input ? null : false);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const danger = pending?.tone === 'danger';
