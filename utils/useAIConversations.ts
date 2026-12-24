@@ -1,8 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { AIConversation, AIFolder } from '@/lib/aiClient';
+import { readAll } from '@/utils/readAll';
 import { APP } from '@/app.config';
 
 /**
@@ -19,18 +20,29 @@ export function useAIConversations(userId: string) {
   const [folders, setFolders] = useState<AIFolder[]>([]);
   const [loading, setLoading] = useState(true);
 
+  /** Número de la última carga: una más nueva (o salir) corta los reintentos de la anterior. */
+  const started = useRef(0);
+
+  // Con un corte reintenta hasta que responda: «no hay conversaciones» solo se dice si de verdad no hay.
   const reload = useCallback(async () => {
-    const [{ data: convs }, { data: flds }] = await Promise.all([
-      supabase.from('ai_conversations').select('*').eq('user_id', userId).eq('app', APP.slug).order('last_activity_at', { ascending: false }).limit(200),
-      supabase.from('ai_folders').select('id, name').eq('user_id', userId).order('created_at'),
+    const n = ++started.current;
+    const alive = () => n === started.current;
+    const [convs, flds] = await Promise.all([
+      // Las 200 más recientes.
+      readAll<AIConversation>((from) => supabase.from('ai_conversations').select('*').eq('user_id', userId).eq('app', APP.slug).order('last_activity_at', { ascending: false }).order('id').range(from, 199), alive),
+      readAll<AIFolder>((from, to) => supabase.from('ai_folders').select('id, name').eq('user_id', userId).order('created_at').order('id').range(from, to), alive),
     ]);
-    setConversations((convs ?? []) as AIConversation[]);
-    setFolders((flds ?? []) as AIFolder[]);
+    if (!alive()) return;
+    if (convs) setConversations(convs);
+    if (flds) setFolders(flds);
     setLoading(false);
   }, [userId]);
 
   useEffect(() => {
     reload();
+    return () => {
+      started.current++;
+    };
   }, [reload]);
 
   const upsertLocal = (c: AIConversation) =>

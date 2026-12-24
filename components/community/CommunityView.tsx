@@ -19,7 +19,7 @@ interface CommunityViewProps {
   onSendAudio: (conversationId: string, blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow: (conversationId: string) => void;
-  onEditMessage: (conversationId: string, messageId: string, text: string) => void;
+  onEditMessage: (conversationId: string, messageId: string, text: string) => void | Promise<boolean | void>;
   onDeleteMessage: (conversationId: string, messageId: string) => void;
   onDeleteConversation: (conversationId: string) => void;
   onCreate: (kind: ConversationKind, name: string, memberIds?: string[], description?: string) => void;

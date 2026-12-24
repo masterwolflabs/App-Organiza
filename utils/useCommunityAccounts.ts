@@ -308,14 +308,14 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
 
   // Shares one of your notes in the DM as a card. Access for the other person
   // (note_members) is granted by the caller — see app/page.tsx.
-  const sendNoteMessage = async (otherUserId: string, noteId: string) => {
-    if (!session) return;
+  const sendNoteMessage = async (otherUserId: string, noteId: string): Promise<boolean> => {
+    if (!session) return false;
     const { data, error } = await supabase
       .from('direct_messages')
       .insert({ senderId: session.userId, recipientId: otherUserId, text: '', noteId, app: appFor(otherUserId) })
       .select()
       .single();
-    if (error || !data) return;
+    if (error || !data) return false;
     setMessagesByUser((prev) => {
       const list = prev[otherUserId] ?? [];
       return {
@@ -323,6 +323,7 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
         [otherUserId]: [...list, { id: data.id, app: appOf(data.app), senderId: 'me', senderName: 'Tú', text: '', noteId, createdAt: data.created_at, status: 'sent' }],
       };
     });
+    return true;
   };
 
   // A picture/audio/video/any file from the computer.
@@ -366,20 +367,22 @@ export function useCommunityAccounts(session: ActiveSession | null, scope: ChatS
   // the update policy's sender-only check always passes here. Editing text
   // on a voice message never happens — ConversationPane hides the edit
   // control whenever a message has audioPath set.
-  const editMessage = async (otherUserId: string, messageId: string, text: string) => {
+  // Devuelve false si no se guardó: el cuadro de edición sigue abierto con lo escrito.
+  const editMessage = async (otherUserId: string, messageId: string, text: string): Promise<boolean> => {
     const { error } = await supabase.from('direct_messages').update({ text }).eq('id', messageId);
-    if (error) return;
+    if (error) return false;
     setMessagesByUser((prev) => {
       const list = prev[otherUserId];
       if (!list) return prev;
       return { ...prev, [otherUserId]: list.map((x) => (x.id === messageId ? { ...x, text } : x)) };
     });
+    return true;
   };
 
   const deleteMessage = async (otherUserId: string, messageId: string) => {
     const target = messagesByUser[otherUserId]?.find((m) => m.id === messageId);
     const { error } = await supabase.from('direct_messages').delete().eq('id', messageId);
-    if (error) return;
+    if (error) return window.alert('No se pudo eliminar. Revisa tu conexión e inténtalo de nuevo.');
     setMessagesByUser((prev) => {
       const list = prev[otherUserId];
       if (!list) return prev;

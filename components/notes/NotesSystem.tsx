@@ -138,8 +138,9 @@ function useNotesState(session: ActiveSession, scope: ChatScope, ownerScope: str
       showToast('Por ahora las notas se comparten en mensajes directos.');
       return;
     }
-    if (notesSys.roleOf(noteId) === 'owner') await notesSys.setMember(noteId, otherId, role);
-    await chat.actions.sendNote(otherId, noteId);
+    // Sin acceso no se manda la tarjeta: a la otra persona no se le abriría.
+    const allowed = notesSys.roleOf(noteId) !== 'owner' || (await notesSys.setMember(noteId, otherId, role));
+    if (!allowed || !(await chat.actions.sendNote(otherId, noteId))) showToast('No se pudo compartir la nota. Revisa tu conexión e inténtalo de nuevo.');
   };
 
   const notesBridge: NotesBridgeValue = {

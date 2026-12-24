@@ -10,7 +10,7 @@ interface SidebarChatPanelProps {
   onSendAudio: (blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow?: () => void;
-  onEditMessage: (messageId: string, text: string) => void;
+  onEditMessage: (messageId: string, text: string) => void | Promise<boolean | void>;
   onDeleteMessage: (messageId: string) => void;
   onDeleteConversation: () => void;
   onExpand: () => void;

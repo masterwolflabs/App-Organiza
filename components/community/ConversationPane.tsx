@@ -106,7 +106,7 @@ interface ConversationPaneProps {
   onSendAudio: (blob: Blob, durationSec: number) => void | Promise<boolean | void>;
   onResolveAudioUrl: (path: string) => Promise<string | null>;
   onToggleFollow?: () => void;
-  onEditMessage?: (messageId: string, text: string) => void;
+  onEditMessage?: (messageId: string, text: string) => void | Promise<boolean | void>;
   onDeleteMessage?: (messageId: string) => void;
   onDeleteConversation?: () => void;
   viewMode: ChatDisplayMode;
@@ -137,6 +137,8 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   const [draft, setDraft] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editFailed, setEditFailed] = useState<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [recorderActive, setRecorderActive] = useState(false);
   const [attachOpen, setAttachOpen] = useState(false);
@@ -209,15 +211,29 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
   const startEdit = (messageId: string, text: string) => {
     setEditingId(messageId);
     setEditingText(text);
+    setEditFailed(null);
   };
   const cancelEdit = () => {
     setEditingId(null);
     setEditingText('');
   };
-  const saveEdit = () => {
+  /** El cuadro se cierra solo si la corrección quedó guardada: con un corte, lo escrito sigue ahí para reintentar. */
+  const saveEdit = async () => {
+    if (savingEdit) return;
+    const id = editingId;
     const text = editingText.trim();
-    if (text && editingId) onEditMessage?.(editingId, text);
-    cancelEdit();
+    if (!text || !id) return cancelEdit();
+    setSavingEdit(true);
+    setEditFailed(null);
+    let ok = true;
+    try {
+      ok = (await onEditMessage?.(id, text)) !== false;
+    } catch {
+      ok = false;
+    }
+    setSavingEdit(false);
+    if (ok) setEditingId((cur) => (cur === id ? null : cur));
+    else setEditFailed(id);
   };
 
   // 🔎 Buscar en esta conversación. Parte por el mensaje más nuevo, como WhatsApp; al cambiar de chat se cierra sola.
@@ -536,11 +552,12 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                               autoFocus
                               value={editingText}
                               rows={1}
+                              readOnly={savingEdit}
                               onChange={(e) => setEditingText(e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                                   e.preventDefault();
-                                  saveEdit();
+                                  void saveEdit();
                                 } else if (e.key === 'Escape') {
                                   cancelEdit();
                                 }
@@ -548,11 +565,16 @@ export const ConversationPane: React.FC<ConversationPaneProps> = ({
                               className="min-h-[28px] w-full resize-none bg-transparent text-sm text-white placeholder:text-white/60 focus:outline-none"
                             />
                             <div className="mt-1 flex items-center justify-end gap-1">
+                              {editFailed === m.id && (
+                                <span role="alert" className="mr-auto text-[11px] text-white">
+                                  No se guardó. Inténtalo de nuevo.
+                                </span>
+                              )}
                               <button onClick={cancelEdit} title="Cancelar" className="rounded-lg p-1 text-white/70 hover:bg-white/10 hover:text-white">
                                 <X className="h-3.5 w-3.5" />
                               </button>
-                              <button onClick={saveEdit} title="Guardar" className="rounded-lg p-1 text-white/70 hover:bg-white/10 hover:text-white">
-                                <Check className="h-3.5 w-3.5" />
+                              <button onClick={() => void saveEdit()} disabled={savingEdit} title="Guardar" className="rounded-lg p-1 text-white/70 hover:bg-white/10 hover:text-white">
+                                {savingEdit ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
                               </button>
                             </div>
                           </div>

@@ -107,9 +107,11 @@ function useChatState(session: ActiveSession, scope: ChatScope) {
       return false;
     },
     resolveAudioUrl: (path: string): Promise<string | null> => (path.startsWith('blob:') ? Promise.resolve(path) : dm.resolveAudioUrl(path)),
-    editMessage: (id: string, messageId: string, text: string) => {
-      if (id.startsWith(REAL_DM_PREFIX)) dm.editMessage(id.slice(REAL_DM_PREFIX.length), messageId, text);
-      else if (id.startsWith(GROUP_PREFIX)) chatGroups.editMessage(messageId, text);
+    /** false = no se guardó (el chat deja la corrección abierta). */
+    editMessage: async (id: string, messageId: string, text: string): Promise<boolean> => {
+      if (id.startsWith(REAL_DM_PREFIX)) return dm.editMessage(id.slice(REAL_DM_PREFIX.length), messageId, text);
+      if (id.startsWith(GROUP_PREFIX)) return chatGroups.editMessage(messageId, text);
+      return false;
     },
     deleteMessage: (id: string, messageId: string) => {
       if (id.startsWith(REAL_DM_PREFIX)) dm.deleteMessage(id.slice(REAL_DM_PREFIX.length), messageId);

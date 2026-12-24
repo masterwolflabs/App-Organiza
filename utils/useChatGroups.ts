@@ -382,15 +382,16 @@ export function useChatGroups(session: ActiveSession | null, accounts: AccountPr
     setMessages((prev) => (prev.some((x) => x.id === data.id) ? prev : [...prev, data as MessageRow]));
   };
 
-  const editMessage = async (messageId: string, text: string) => {
+  const editMessage = async (messageId: string, text: string): Promise<boolean> => {
     const { error } = await supabase.from('chat_group_messages').update({ text }).eq('id', messageId);
     if (!error) setMessages((prev) => prev.map((x) => (x.id === messageId ? { ...x, text } : x)));
+    return !error;
   };
 
   const deleteMessage = async (messageId: string) => {
     const target = messages.find((m) => m.id === messageId);
     const { error } = await supabase.from('chat_group_messages').delete().eq('id', messageId);
-    if (error) return;
+    if (error) return failed('No se pudo eliminar.');
     setMessages((prev) => prev.filter((x) => x.id !== messageId));
     if (target?.audio_path) await supabase.storage.from(AUDIO_BUCKET).remove([target.audio_path]).catch(() => {});
     if (target?.attachment) await supabase.storage.from(FILES_BUCKET).remove([target.attachment.path]).catch(() => {});
