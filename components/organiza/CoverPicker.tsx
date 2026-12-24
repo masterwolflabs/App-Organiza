@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Lock, Mic, PenLine, Plus, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { MicButton, useDictation } from '@/components/organiza/DayAdjust';
 import { supabase } from '@/lib/supabaseClient';
 import { authFetch } from '@/lib/authFetch';
 import { cloudAI } from '@/lib/aiClient';
+import { SourceSwitch, coverPrompt, dropPlanImages, planImage, useImageSource } from '@/lib/planImages';
 import { APP } from '@/app.config';
 import { useSpace } from '@/components/organiza/space';
 import { compressImageForNote } from '@/utils/image';
@@ -145,6 +146,11 @@ type Quota = { used: number; limit: number; avatar: number };
 
 const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ title, onPick }) => {
   const [quota, setQuota] = useState<Quota | null>(null);
+  const { mac, source: chosen, pick, open } = useImageSource();
+  /** Las creadas con el plan en esta ventana: las que no se usen se borran al salir. */
+  const made = useRef<string[]>([]);
+  const used = useRef<string | null>(null);
+  useEffect(() => () => void dropPlanImages(made.current.filter((u) => u !== used.current)).catch(() => {}), []);
   const [withAvatar, setWithAvatar] = useState<boolean | null>(null);
   const [settingAvatar, setSettingAvatar] = useState(false);
   const [style, setStyle] = useState('minecraft');
@@ -169,12 +175,28 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
     load();
   }, [load]);
 
+  // Con avatar va siempre por la API: tus fotos son privadas y no salen de la nube.
+  const source = withAvatar ? 'api' : chosen;
   const left = quota ? Math.max(0, quota.limit - quota.used) : null;
+  const noLeft = source === 'api' && left === 0;
+  /** La API solo sabe cambiar las que creó ella. */
+  const canEdit = source === 'plan' || !result?.includes('/project-stories/');
   const create = async (edit?: { from: string; change: string }) => {
     setBusy(true);
     setError('');
     if (!edit) setResult(null);
     try {
+      if (source === 'plan') {
+        const got = await planImage(coverPrompt(what, style, edit?.change), edit?.from ?? null, () => open.current);
+        if (!got) return;
+        made.current.push(got);
+        setResult(got);
+        if (edit) {
+          setEditing(false);
+          setChange('');
+        }
+        return;
+      }
       const res = await authFetch(cloudAI('/api/organiza/cover'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app: APP.slug, title: what, style, withAvatar: withAvatar === true, ...(edit ? { editFrom: edit.from, change: edit.change } : {}) }) });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'No se pudo crear la portada.');
@@ -197,7 +219,7 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2 rounded-xl bg-gradient-to-r from-amber-500/15 to-fuchsia-500/15 px-3 py-2 ring-1 ring-amber-400/25">
         <span className="text-sm font-semibold text-amber-200"><Sparkles className="mr-1 inline h-4 w-4" />Versión Pro · pruébala</span>
-        <span className="text-xs text-zinc-300">{left === null ? '…' : `Te quedan ${left} de ${quota!.limit} este mes`}</span>
+        <span className="text-xs text-zinc-300">{source === 'plan' ? 'Usa el límite de tu plan' : left === null ? '…' : `Te quedan ${left} de ${quota!.limit} este mes`}</span>
       </div>
 
       <div>
@@ -217,6 +239,7 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
 
       {withAvatar !== null && (
         <>
+          {withAvatar ? mac !== null && <p className="text-xs text-zinc-400">Con tu avatar se usa la API: tus fotos son privadas y no salen de la nube.</p> : <SourceSwitch mac={mac} source={source} busy={busy} onPick={pick} />}
           <div>
             <p className="mb-1.5 text-xs font-medium text-zinc-400">Elige el estilo</p>
             <div className="flex flex-wrap gap-1.5">
@@ -232,8 +255,8 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
               <MicButton onText={(t) => setWhat((x) => (x.trim() ? `${x.trim()} ${t}` : t))} className="absolute right-1 top-1/2 -translate-y-1/2" />
             </div>
           </label>
-          <button type="button" disabled={busy || left === 0} onClick={() => create()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-500 py-2.5 text-sm font-semibold text-[#fff] disabled:opacity-50">
-            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creando tu portada… (unos 30 segundos)</> : <><Sparkles className="h-4 w-4" /> Crear portada</>}
+          <button type="button" disabled={busy || noLeft} onClick={() => create()} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-fuchsia-500 py-2.5 text-sm font-semibold text-[#fff] disabled:opacity-50">
+            {busy ? <><Loader2 className="h-4 w-4 animate-spin" /> Creando tu portada… {source === 'plan' ? '(cerca de un minuto)' : '(unos 30 segundos)'}</> : <><Sparkles className="h-4 w-4" /> Crear portada</>}
           </button>
         </>
       )}
@@ -247,9 +270,9 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
             {busy && <span className="absolute inset-0 flex items-center justify-center gap-2 text-sm font-semibold text-[#fff]"><Loader2 className="h-5 w-5 animate-spin" /> Aplicando tu cambio…</span>}
           </div>
           <div className="flex gap-2">
-            <button type="button" disabled={busy} onClick={() => onPick(result)} className="flex-1 rounded-xl bg-sky-600 py-2 text-sm font-semibold text-[#fff] hover:bg-sky-500 disabled:opacity-50">Usar esta</button>
-            <button type="button" disabled={busy || left === 0} onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-semibold ring-1 disabled:opacity-50 ${editing ? 'bg-fuchsia-600 text-[#fff] ring-fuchsia-500' : 'bg-fuchsia-500/15 text-fuchsia-200 ring-fuchsia-400/30 hover:bg-fuchsia-500/25'}`}><PenLine className="h-4 w-4" /> Modificar</button>
-            <button type="button" disabled={busy || left === 0} onClick={() => create()} className="flex-1 rounded-xl bg-white/[0.06] py-2 text-sm font-semibold text-zinc-200 ring-1 ring-white/10 disabled:opacity-50">Crear otra</button>
+            <button type="button" disabled={busy} onClick={() => { used.current = result; onPick(result); }} className="flex-1 rounded-xl bg-sky-600 py-2 text-sm font-semibold text-[#fff] hover:bg-sky-500 disabled:opacity-50">Usar esta</button>
+            <button type="button" disabled={busy || noLeft || !canEdit} title={canEdit ? undefined : 'Esta la creó tu plan: cámbiala con tu plan'} onClick={() => setEditing((v) => !v)} aria-pressed={editing} className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-semibold ring-1 disabled:opacity-50 ${editing ? 'bg-fuchsia-600 text-[#fff] ring-fuchsia-500' : 'bg-fuchsia-500/15 text-fuchsia-200 ring-fuchsia-400/30 hover:bg-fuchsia-500/25'}`}><PenLine className="h-4 w-4" /> Modificar</button>
+            <button type="button" disabled={busy || noLeft} onClick={() => create()} className="flex-1 rounded-xl bg-white/[0.06] py-2 text-sm font-semibold text-zinc-200 ring-1 ring-white/10 disabled:opacity-50">Crear otra</button>
           </div>
           {editing && (
             <div className="space-y-2 rounded-xl bg-white/[0.03] p-2.5 ring-1 ring-fuchsia-400/25">
@@ -258,7 +281,7 @@ const AICover: React.FC<{ title: string; onPick: (c: string) => void }> = ({ tit
                 {mic.ok && <button type="button" onClick={mic.toggle} aria-pressed={mic.on} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold ${mic.on ? 'animate-pulse bg-rose-600 text-[#fff]' : 'bg-white/[0.08] text-zinc-200 hover:bg-white/[0.14]'}`}><Mic className="h-4 w-4" /> {mic.on ? 'Escuchando…' : 'Hablar'}</button>}
                 <button type="button" disabled={busy || !change.trim()} onClick={() => create({ from: result, change: change.trim() })} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-500 to-fuchsia-500 py-1.5 text-sm font-semibold text-[#fff] disabled:opacity-50"><Sparkles className="h-4 w-4" /> Aplicar cambio</button>
               </div>
-              <p className="text-[11px] text-zinc-500">Cuenta como 1 portada del mes.</p>
+              <p className="text-[11px] text-zinc-500">{source === 'plan' ? 'Usa el límite de tu plan.' : 'Cuenta como 1 portada del mes.'}</p>
             </div>
           )}
         </div>
