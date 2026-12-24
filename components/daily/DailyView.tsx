@@ -331,7 +331,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   // I can change their status (it lands in the owner's Daily); the rest only the owner edits.
   const [shared, setShared] = useState<DailyTask[]>([]);
   const loadShared = React.useCallback(async () => {
-    const { data } = await supabase.rpc('my_assigned_tasks');
+    const { data, error } = await supabase.rpc('my_assigned_tasks');
+    if (error) return; // con un corte queda lo que ya se veía; vuelve a leer en 15 s
     type R = { owner_scope: string; owner_name: string; owner_avatar: string | null; task: DailyTask };
     setShared(
       ((data ?? []) as R[])
@@ -447,6 +448,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
       supabase.from('mc_people').select('name, avatar_url, roles, email, user_id').eq('owner_scope', userId ?? '').is('archived_at', null).order('name'),
       supabase.from('profiles').select('"displayName", "avatarUrl"').not('avatarUrl', 'is', null),
     ]);
+    if (pp.error) return; // con un corte quedan las personas que ya se veían
     const rows = ((pp.data ?? []) as { name: string; avatar_url: string | null; roles: string[] | null; email: string | null; user_id: string | null }[]).map((x) => ({ ...x, roles: x.roles ?? [] }));
     setStaff(rows);
     const uids = rows.map((x) => x.user_id).filter((x): x is string => !!x);
@@ -456,7 +458,7 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     } else setVerified(new Set());
     const m: Record<string, string> = {};
     for (const x of (pr.data ?? []) as { displayName: string | null; avatarUrl: string | null }[]) if (x.displayName && x.avatarUrl) m[nameKey(x.displayName)] ??= x.avatarUrl;
-    setPhotos(m);
+    if (!pr.error) setPhotos(m);
   }, [userId]);
   useEffect(() => {
     loadStaff();
@@ -465,12 +467,22 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   const [clientRows, setClientRows] = useState<{ name: string; avatar_url: string | null }[]>([]);
   const loadClients = React.useCallback(async () => {
     if (!userId) return;
-    const { data } = await supabase.from('mc_clients').select('name, avatar_url').is('archived_at', null).order('name');
+    const { data, error } = await supabase.from('mc_clients').select('name, avatar_url').is('archived_at', null).order('name');
+    if (error) return;
     setClientRows((data ?? []) as { name: string; avatar_url: string | null }[]);
   }, [userId]);
   useEffect(() => {
     loadClients();
   }, [loadClients]);
+  // Si la primera lectura cayó en un corte, personas y clientes se leen de nuevo al volver internet.
+  useEffect(() => {
+    const back = () => {
+      loadStaff();
+      loadClients();
+    };
+    window.addEventListener('online', back);
+    return () => window.removeEventListener('online', back);
+  }, [loadStaff, loadClients]);
   const cap = (r: string) => r.charAt(0).toUpperCase() + r.slice(1);
   const CHATGPT = 'ChatGPT Master Wolf'; // trabaja por el conector de la nube (docs/CONECTOR-IA.md allá)
   const entities: Entity[] = [
@@ -494,7 +506,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
     if (!userId || !store?.ready || synced0.current) return;
     synced0.current = true;
     (async () => {
-      const { data } = await supabase.from('mc_people').select('name').eq('owner_scope', userId);
+      const { data, error } = await supabase.from('mc_people').select('name').eq('owner_scope', userId);
+      if (error) return void (synced0.current = false); // sin poder leer no se crea a nadie
       const have = new Set(((data ?? []) as { name: string }[]).map((x) => nameKey(x.name)));
       const used = Array.from(new Set([...people, ...doc.tasks.flatMap((t) => t.executors ?? [])])).filter((n) => n && nameKey(n) !== 'claude' && !have.has(nameKey(n)));
       if (!used.length) return;
