@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Pause, Pencil, Play, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { BodyPortal } from '@/components/ui/BodyPortal';
 import { iso } from '@/components/organiza/model';
@@ -13,7 +13,7 @@ import { METRICS, useBodyLogs, type BodyLog } from '@/components/organiza/bodyDa
 import { allAnswers, answerLabel, QUESTIONS, useAssessment } from '@/components/organiza/assessmentData';
 import { exercises } from '@/components/organiza/progressData';
 import {
-  aiContext, currentValue, GOAL_TYPES, METRIC_KINDS, metricLabel, progressOf, unitOf, useGoals,
+  aiContext, currentValue, firstValue, GOAL_TYPES, METRIC_KINDS, metricLabel, progressOf, unitOf, useGoals,
   type Direction, type Goal, type GoalMetric, type GoalsApi, type GoalType, type MetricKind,
 } from '@/components/organiza/goalsData';
 
@@ -41,7 +41,16 @@ export function profileOf(state: ReturnType<typeof useAssessment>['state']): Rec
 
 /* ── Tarjeta de un objetivo ───────────────────────────────────────────────────────── */
 
-const GoalCard: React.FC<{ g: Goal; logs: WorkoutLog[]; body: BodyLog[]; api: GoalsApi; onEdit: (g: Goal) => void; compact?: boolean }> = ({ g, logs, body, api, onEdit, compact }) => {
+const GoalCard: React.FC<{ g: Goal; logs: WorkoutLog[]; body: BodyLog[]; api: GoalsApi; onEdit: (g: Goal) => void; compact?: boolean }> = ({ g: saved, logs, body, api, onEdit, compact }) => {
+  // Creada antes de tener datos: parte desde el primero que aparezca, y queda guardado (una vez).
+  const start = saved.baseline === null && saved.status !== 'propuesto' ? firstValue(saved, logs, body) : null;
+  const g = start === null ? saved : { ...saved, baseline: start };
+  const stored = useRef(false);
+  useEffect(() => {
+    if (start === null || saved.status !== 'activo' || stored.current) return;
+    stored.current = true;
+    void api.patch(saved.id, { baseline: start });
+  }, [start, saved.id, saved.status, api]);
   const confirm = useConfirm();
   const cur = currentValue(g.metric, logs, body);
   const unit = g.unit || unitOf(g.metric);
@@ -254,7 +263,7 @@ export const GoalsBlock: React.FC<{ workout: WorkoutApi }> = ({ workout }) => {
                 <li key={g.id} className="flex items-center gap-2 rounded-xl bg-white/[0.02] px-3 py-2 text-xs ring-1 ring-white/5">
                   <span>{g.status === 'completado' ? '🏁' : '✖️'}</span>
                   <span className="min-w-0 flex-1 truncate text-zinc-300">{g.title}</span>
-                  <span className="text-zinc-500">{g.status === 'completado' ? `completado ${g.completed_at ? day(g.completed_at.slice(0, 10)) : ''}` : 'rechazado'}</span>
+                  <span className="text-zinc-500">{g.status === 'completado' ? `completado ${g.completed_at ? day(iso(new Date(g.completed_at))) : ''}` : 'rechazado'}</span>
                   <button type="button" onClick={() => api.remove(g.id)} aria-label="Borrar" className="text-zinc-600 hover:text-rose-300"><Trash2 className="h-3.5 w-3.5" /></button>
                 </li>
               ))}</ul>}

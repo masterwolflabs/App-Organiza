@@ -93,6 +93,25 @@ export function currentValue(m: GoalMetric, logs: WorkoutLog[], body: BodyLog[],
   return withV.length ? { value: withV[0][m.body as keyof BodyLog] as number, note: `Registro del ${new Date(`${withV[0].day}T12:00`).toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })}.` } : { value: null, note: 'Aún no registras esta medida en tu perfil físico.' };
 }
 
+/**
+ * Una meta creada antes de tener datos parte desde el PRIMER dato que aparezca (no el último, o se perdería el avance).
+ * null = sigue sin datos.
+ */
+export function firstValue(g: Goal, logs: WorkoutLog[], body: BodyLog[]): number | null {
+  const from = g.started_at ?? '';
+  const m = g.metric;
+  if (m.kind === 'exercise_weight') {
+    const ex = exercises(logs).find((x) => x.name.toLowerCase() === (m.exercise ?? '').trim().toLowerCase());
+    const first = ex?.sessions.find((s) => s.day >= from && s.top > 0);
+    if (first) return first.top;
+  }
+  if (m.kind === 'body') {
+    const first = body.filter((b) => b.day >= from && typeof b[m.body as keyof BodyLog] === 'number').sort((a, b) => (a.day < b.day ? -1 : 1))[0];
+    if (first) return first[m.body as keyof BodyLog] as number;
+  }
+  return currentValue(m, logs, body).value;
+}
+
 /** Avance 0–100 entre el punto de partida y la meta. «Mantener»: 100 si sigue dentro de ±5 % del punto de partida. */
 export function progressOf(g: Goal, current: number | null): { pct: number | null; reached: boolean; text: string } {
   if (current === null || g.baseline === null || g.target === null) return { pct: null, reached: false, text: 'Sin datos suficientes todavía.' };

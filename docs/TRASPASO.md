@@ -219,6 +219,7 @@ La sección `alimentacion` se llama **Nutrition Pro** (`AlimentacionView` en Pla
 - Comidas (nube `/api/organiza/food`): tope físico por 100 g (≤900 kcal, ≤100 g de cada macro) para que un error de la IA no infle el día.
 - Test de suplementos: «Armar mi plan» ya no borra tu hora/dosis si la IA no las trae, no te quita el 🛒, no se duplica con doble toque y avisa qué pausó por «no conviene». Los suplementos pausados se ven en «⏸️ Pausados» y se reactivan desde su ficha.
 - Master Compras: un ingrediente de tu semana cuenta como «hay» solo si lo compraste hace ≤7 días (o si le pusiste mínimo en la bodega); antes, una vez comprado no volvía nunca a la lista. Los números de la ficha aceptan coma («1,5») y se guardan al salir del campo.
+- Compras y Metas (25 dic): «✓ Comprado» sin cantidad indicada deja la bodega sobre el mínimo (`pantryStock.ts`), y una meta creada sin datos parte desde el primero que aparezca (`firstValue`). Prueba: `node scripts/run-ts.cjs scripts/test-compras-metas.mts`.
 - Pendiente conocido: al «Quitar» tu audio el archivo sigue en el bucket (no se borra solo); «Usar esta» (otra subida) conserva el desde/hasta de la original, que puede no calzar.
 Las 5 tareas aprobadas, en orden. SQL 43–47 aplicadas en Supabase (copias en `docs/sql/`).
 1. **🎵 Música bloqueada** (`focus-musica-bloqueada-solucion`)

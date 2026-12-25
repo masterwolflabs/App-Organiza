@@ -8,6 +8,7 @@ import { useDb } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
 import { usePlan, type Meal, type Workout } from '@/components/organiza/plan';
 import { shoppingList } from '@/components/organiza/Shopping';
+import { restock } from '@/components/organiza/pantryStock';
 import type { Supplement } from '@/components/organiza/nutrients';
 
 /**
@@ -128,12 +129,20 @@ export const ComprasView: React.FC = () => {
     return out;
   }, [api.rows, api.supps, meals.rows]);
 
+  // Lo que ya salió de la lista deja de estar tachado: si vuelve a hacer falta, aparece limpio.
+  useEffect(() => {
+    setDone((d) => (d.every((k) => lines.some((l) => l.key === k)) ? d : d.filter((k) => lines.some((l) => l.key === k))));
+  }, [lines]);
+  const relist = (id: string) => {
+    setDone((d) => d.filter((k) => k !== `p:${id}`));
+    return api.patch(id, { on_list: true });
+  };
+
   const bought = async (l: Line) => {
     setDone((d) => [...d, l.key]);
     if (l.suppId) return api.suppBought(l.suppId);
     if (l.item) {
-      const add = l.item.buy_qty ?? Math.max(1, l.item.min || 1);
-      await api.patch(l.item.id, { on_list: false, last_bought: iso(), stock: l.item.stock + add });
+      await api.patch(l.item.id, { on_list: false, last_bought: iso(), stock: restock(l.item) });
     } else {
       // De la semana y sin ficha en la bodega: se crea al comprarlo, así la próxima vez se sabe que hay.
       await api.add({ name: l.name, category: l.category, stock: 1, unit: 'unidad', last_bought: iso() });
@@ -143,7 +152,7 @@ export const ComprasView: React.FC = () => {
     const n = quick.trim();
     if (!n) return;
     const there = api.rows.find((p) => norm(p.name) === norm(n));
-    if (there) await api.patch(there.id, { on_list: true });
+    if (there) await relist(there.id);
     else await api.add({ name: n, on_list: true });
     setQuick('');
   };
@@ -257,7 +266,7 @@ export const ComprasView: React.FC = () => {
         </div>
       )}
 
-      {editingItem && <ItemEditor p={editingItem} api={api} onClose={() => setEditing(null)} />}
+      {editingItem && <ItemEditor p={editingItem} api={api} onRelist={relist} onClose={() => setEditing(null)} />}
     </div>
   );
 };
@@ -273,7 +282,7 @@ const NumField: React.FC<{ value: number | null; empty: number | null; placehold
   return <input inputMode="decimal" value={t} placeholder={placeholder} onChange={(e) => setT(e.target.value)} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} className={`${field} mt-1`} />;
 };
 
-const ItemEditor: React.FC<{ p: PantryItem; api: PantryApi; onClose: () => void }> = ({ p, api, onClose }) => {
+const ItemEditor: React.FC<{ p: PantryItem; api: PantryApi; onRelist: (id: string) => void; onClose: () => void }> = ({ p, api, onRelist, onClose }) => {
   const confirm = useConfirm();
   const set = (x: Partial<PantryItem>) => api.patch(p.id, x);
   return (
@@ -298,7 +307,7 @@ const ItemEditor: React.FC<{ p: PantryItem; api: PantryApi; onClose: () => void 
           </div>
           <input value={p.note} onChange={(e) => set({ note: e.target.value })} placeholder="Nota (marca, tienda, tamaño…)" className={field} />
           <div className="flex items-center gap-2 pt-1">
-            <button type="button" onClick={() => { set({ on_list: !p.on_list }); }} className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold ${p.on_list ? 'bg-white/[0.08] text-zinc-200' : 'bg-emerald-500 text-[#09090b]'}`}>{p.on_list ? 'Sacar de la lista' : '🧾 Agregar a la lista'}</button>
+            <button type="button" onClick={() => { if (p.on_list) set({ on_list: false }); else onRelist(p.id); }} className={`flex-1 rounded-xl px-3 py-2 text-sm font-bold ${p.on_list ? 'bg-white/[0.08] text-zinc-200' : 'bg-emerald-500 text-[#09090b]'}`}>{p.on_list ? 'Sacar de la lista' : '🧾 Agregar a la lista'}</button>
             <button type="button" aria-label="Borrar" onClick={async () => { if (await confirm({ title: `¿Borrar «${p.name}»?`, confirmLabel: 'Borrar', tone: 'danger' })) { await api.remove(p.id); onClose(); } }} className="rounded-xl p-2 text-zinc-500 hover:text-rose-300"><Trash2 className="h-4 w-4" /></button>
           </div>
         </div>
