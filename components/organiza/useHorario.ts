@@ -4,21 +4,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { removeCheck, saveCheck } from '@/components/organiza/checkSave';
 import { useDb, type Db } from '@/components/organiza/db';
 import { createShared, type Shared } from '@/components/organiza/shared';
+import { isDrifted, syncHorario } from '@/components/organiza/horarioEventos';
 import { useSpace } from '@/components/organiza/space';
 import { dayItems, scheduleFor, type DayPlan, freeTime } from '@/components/organiza/dayPlan';
-import { ALL_DAYS, daysOf, toMinutes, type Sleep, BYDAY_OF, EMANUEL_LABELS, iso, modulesFor, refOf, TEMPLATES, weekdayOf, type Check, type DayClose, type Item, type Label, type Schedule } from '@/components/organiza/model';
+import { ALL_DAYS, daysOf, toMinutes, type Sleep, EMANUEL_LABELS, iso, modulesFor, refOf, TEMPLATES, weekdayOf, type Check, type DayClose, type Item, type Label, type Schedule } from '@/components/organiza/model';
 import { inOrder } from '@/utils/sinPisar';
 
 const ACTIVE = 'organiza-schedule';
-const addMinutes = (d: Date, m: number) => new Date(d.getTime() + m * 60000);
-
-/** La próxima fecha de ese día de la semana a esa hora (hoy cuenta). */
-export function nextOccurrence(weekday: number, time: string, from = new Date()) {
-  const [h, m] = time.split(':').map(Number);
-  const d = new Date(from.getFullYear(), from.getMonth(), from.getDate(), h || 0, m || 0);
-  d.setDate(d.getDate() + ((weekday - weekdayOf(d) + 7) % 7));
-  return d;
-}
+/** Si el Calendario no se pudo poner al día, se intenta de nuevo (después, al volver a abrir). */
+const RETRY_MS = 30_000;
+const RETRIES = 3;
 
 type HorarioData = { schedules: Schedule[]; items: Item[]; labels: Label[]; plans: DayPlan[]; activeId: string | null };
 /** `synced`: lo último que pasó al Calendario (una sola vez, aunque haya varias pantallas mirando). */
@@ -342,36 +337,27 @@ export function useHorario() {
 
   /** Los eventos semanales salen de lo publicado, cada horario solo en sus días. */
   // De a uno: dos a la vez dejarían eventos repetidos.
-  const syncEvents = useCallback((next: Schedule[]) => inOrder(`horario-calendario:${space}`, async () => {
-    if (!userId) return false;
-    await db.remove('calendar_events', { source: 'horario', space, owner_id: userId });
-    const list = next.filter((s) => s.status === 'publicado').flatMap((s) => items.filter((i) => i.schedule_id === s.id && daysOf(s).includes(i.weekday)));
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (list.length) {
-      const ok = await db.insert('calendar_events', list.map((i) => {
-        const start = nextOccurrence(i.weekday, i.time);
-        return {
-          owner_scope: userId, app: 'organiza', kind: space === 'empresa' ? 'trabajo' : 'personal', title: `${i.icon ? `${i.icon} ` : ''}${i.title}`, description: i.description || null,
-          starts_at: start.toISOString(), ends_at: addMinutes(start, i.minutes).toISOString(), all_day: false, time_zone: zone, rrule: `FREQ=WEEKLY;BYDAY=${BYDAY_OF[i.weekday]}`,
-          color: labels.find((l) => l.id === i.label_id)?.color ?? null, source: 'horario', source_ref: i.id, space,
-        };
-      }));
-      if (!ok.length) return false;
-    }
-    return true;
-  }), [db, items, labels, space, userId]);
+  const syncEvents = useCallback((next: Schedule[]) => inOrder(`horario-calendario:${space}`, async () => (userId ? syncHorario(db, { schedules: next, items, labels }, { userId, space }) : false)), [db, items, labels, space, userId]);
+  const [retry, setRetry] = useState(0);
+  const failures = useRef(0);
 
   /**
    * Un horario activo no se «vuelve a publicar» (Emanuel, 2026-11-04): cada cambio queda al tiro.
    * Cuando cambian sus tareas, el Calendario se pone al día solo, 2 s después del último cambio.
    */
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || !userId) return;
     const live = schedules.filter((s) => s.status === 'publicado');
     const key = calendarKey({ schedules, items, labels });
     if (store.synced === null) {
       // Al abrir: si quedó algo sin pasar al Calendario (de antes de este cambio), se pasa ahora.
       store.synced = live.some((s) => s.published_at && new Date(s.updated_at).getTime() > new Date(s.published_at).getTime() + 2000) ? '' : key;
+      // Y si el Calendario quedó repetido o vacío (un corte, dos equipos a la vez), se repara.
+      if (store.synced === key) void isDrifted(db, { schedules, items, labels }, { userId, space }).then((drifted) => {
+        if (!drifted || store.synced !== key) return;
+        store.synced = '';
+        setRetry((n) => n + 1);
+      });
     }
     if (key === store.synced) return;
     const t = setTimeout(async () => {
@@ -380,10 +366,14 @@ export function useHorario() {
       if (await syncEvents(schedules)) {
         const at = new Date().toISOString();
         for (const s of live) await db.update('organiza_schedules', { id: s.id }, { published_at: at, updated_at: at });
+        failures.current = 0;
+      } else if (store.synced === key) {
+        store.synced = '';
+        if (failures.current++ < RETRIES) setTimeout(() => setRetry((n) => n + 1), RETRY_MS);
       }
     }, 2000);
     return () => clearTimeout(t);
-  }, [ready, items, labels, schedules, syncEvents, db, store]);
+  }, [ready, items, labels, schedules, syncEvents, db, store, retry, space, userId]);
 
   /** Guarda quién usa cada día y deja el calendario igual a eso. Un horario sin días vuelve a borrador. */
   const applyWeek = useCallback(async (next: Schedule[]) => {
@@ -395,9 +385,9 @@ export function useHorario() {
     }
     const ok = await syncEvents(settled);
     await load();
-    store.synced = calendarKey(store.get());
+    store.synced = ok || !userId ? calendarKey(store.get()) : ''; // si no pasó, el efecto de arriba lo reintenta
     return ok;
-  }, [db, load, schedules, store, syncEvents]);
+  }, [db, load, schedules, store, syncEvents, userId]);
 
   /**
    * Publicar: este horario toma sus días y sus tareas se vuelven eventos semanales.
