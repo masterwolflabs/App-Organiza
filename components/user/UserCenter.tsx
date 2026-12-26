@@ -129,7 +129,12 @@ export const UserCenter: React.FC<{
           </EdgeDrawer>
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
             <div className={`mx-auto space-y-6 ${section === 'plan' ? 'max-w-6xl' : 'max-w-2xl'}`}>
-              {section === 'perfil' && <Perfil user={user} onSaved={onProfileSaved} />}
+              {section === 'perfil' && (
+                <>
+                  <Perfil user={user} onSaved={onProfileSaved} />
+                  <Clave user={user} />
+                </>
+              )}
               {section === 'info' && <Informacion email={user.email} providers={user.providers} onGoProfile={() => setSection('perfil')} />}
               {section === 'seguridad' && <Seguridad user={user} />}
               {section === 'almacenamiento' && <Almacenamiento userId={user.id} />}
@@ -217,19 +222,37 @@ const Perfil: React.FC<{ user: UserInfo; onSaved: (n: string) => void }> = ({ us
   );
 };
 
-const Seguridad: React.FC<{ user: UserInfo }> = ({ user }) => {
+/** Crear o cambiar la contraseña. Va en Perfil y en Seguridad (Emanuel no la encontraba, 26 dic). */
+const Clave: React.FC<{ user: UserInfo }> = ({ user }) => {
   const [pw, setPw] = useState('');
-  const [busy, setBusy] = useState<'pw' | 'others' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   const changePw = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy('pw');
+    setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw });
-    setBusy(null);
-    setPw('');
-    setMsg(error ? 'No se pudo cambiar la contraseña. Prueba con una más larga.' : 'Contraseña actualizada.');
+    setBusy(false);
+    if (!error) setPw('');
+    setMsg(error ? 'No se pudo guardar la contraseña. Prueba con una más larga.' : 'Contraseña guardada. Ya puedes entrar con tu correo.');
   };
+
+  return (
+    <Card title={user.providers.includes('email') ? 'Cambiar contraseña' : 'Crear contraseña'} description="Para entrar con tu correo, además de Google. Mínimo 6 caracteres.">
+      <form onSubmit={changePw} className="flex flex-wrap gap-2">
+        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} autoComplete="new-password" placeholder="Nueva contraseña" className={`${input} min-w-0 flex-1`} />
+        <button disabled={busy || pw.length < 6} className={primary}>
+          {busy && <Loader2 className="h-4 w-4 animate-spin" />} Guardar
+        </button>
+      </form>
+      {msg && <p role="status" className="mt-2 text-xs text-sky-200">{msg}</p>}
+    </Card>
+  );
+};
+
+const Seguridad: React.FC<{ user: UserInfo }> = ({ user }) => {
+  const [busy, setBusy] = useState<'others' | null>(null);
+  const [msg, setMsg] = useState('');
 
   const signOutOthers = async () => {
     setBusy('others');
@@ -253,14 +276,7 @@ const Seguridad: React.FC<{ user: UserInfo }> = ({ user }) => {
           ))}
         </div>
       </Card>
-      <Card title={user.providers.includes('email') ? 'Cambiar contraseña' : 'Crear contraseña'} description="Mínimo 6 caracteres.">
-        <form onSubmit={changePw} className="flex flex-wrap gap-2">
-          <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} autoComplete="new-password" placeholder="Nueva contraseña" className={`${input} min-w-0 flex-1`} />
-          <button disabled={busy !== null || pw.length < 6} className={primary}>
-            {busy === 'pw' && <Loader2 className="h-4 w-4 animate-spin" />} Guardar
-          </button>
-        </form>
-      </Card>
+      <Clave user={user} />
       <EsteDispositivo />
       <Card title="Otros dispositivos" description="Cierra tu sesión en todos los demás navegadores y teléfonos. Este queda abierto.">
         <button onClick={signOutOthers} disabled={busy !== null} className="inline-flex items-center gap-2 rounded-xl border border-rose-500/40 px-4 py-2 text-sm font-semibold text-rose-300 hover:bg-rose-500/10 disabled:opacity-50">

@@ -45,7 +45,7 @@ export const LoginScreen: React.FC = () => {
     setInfo('');
     if (mode === 'signin') {
       const { error: err } = await supabase.auth.signInWithPassword({ email, password });
-      if (err) setError('Correo o contraseña incorrectos.');
+      if (err) setError('Correo o contraseña incorrectos. Si siempre entraste con Google, entra con Google y crea tu contraseña en tu Perfil.');
     } else {
       const { data, error: err } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name.trim() } } });
       if (err) setError(err.message);
