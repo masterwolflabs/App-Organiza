@@ -2,7 +2,7 @@
 
 import { BodyPref } from '@/components/organiza/BodyPref';
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Check, Database, Gem, HardDrive, Info, Loader2, Palette, Settings, ShieldCheck, UserRound, Vault, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Database, Gem, HardDrive, Info, Link2, Loader2, Palette, Receipt, Settings, ShieldCheck, UserRound, X } from 'lucide-react';
 import { supabase } from '@/lib/supabaseClient';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { BodyPortal } from '@/components/ui/BodyPortal';
@@ -12,7 +12,7 @@ import { loadClock, saveClock, useAppNow, type ClockPref } from '@/utils/appCloc
 import { UiPrefs } from '@/utils/uiPrefs';
 import { EdgeDrawer } from '@/components/ui/EdgeDrawer';
 import { PlanPage } from '@/components/plans/PlansView';
-import { Almacenamiento, Datos, EsteDispositivo, Informacion } from '@/components/user/AccountSections';
+import { Almacenamiento, Datos, EsteDispositivo, Facturacion, Informacion, Vinculaciones } from '@/components/user/AccountSections';
 import { SoundList } from '@/components/organiza/PanelControls';
 
 /** 'perfil' | 'seguridad' | 'configuracion', o la clave de una página propia de la app (SETTINGS_PAGES). */
@@ -44,19 +44,23 @@ export interface SettingsApi {
   setUi: (p: UiPrefs) => void;
 }
 
-const NAV: { key: UserSection; label: string; icon: React.ElementType }[] = [
-  { key: 'perfil', label: 'Perfil', icon: UserRound },
-  { key: 'info', label: 'Información de cuenta', icon: Info },
-  { key: 'seguridad', label: 'Seguridad e inicio de sesión', icon: ShieldCheck },
-  { key: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive },
-  { key: 'plan', label: 'Plan', icon: Gem },
-  { key: 'datos', label: 'Datos y privacidad', icon: Database },
-  { key: 'configuracion', label: 'Configuración', icon: Settings },
-];
-
-// Del Centro de usuario de Finance; llegan a la plantilla en las próximas fases.
-const SOON: { label: string; icon: React.ElementType }[] = [
-  { label: 'Bóveda cifrada', icon: Vault },
+type NavItem = { key: UserSection; label: string; icon: React.ElementType };
+/** Mismo orden y mismos grupos que Master Finanzas (Emanuel, 27 dic 2026). La Bóveda bancaria es solo de Finanzas. */
+const NAV: { group: string | null; items: NavItem[] }[] = [
+  { group: null, items: [{ key: 'perfil', label: 'Perfil', icon: UserRound }] },
+  {
+    group: 'Cuenta',
+    items: [
+      { key: 'info', label: 'Información de cuenta', icon: Info },
+      { key: 'vinculaciones', label: 'Cuentas y servicios vinculados', icon: Link2 },
+      { key: 'facturacion', label: 'Facturación', icon: Receipt },
+      { key: 'seguridad', label: 'Seguridad e inicio de sesión', icon: ShieldCheck },
+      { key: 'almacenamiento', label: 'Almacenamiento', icon: HardDrive },
+      { key: 'plan', label: 'Plan', icon: Gem },
+      { key: 'datos', label: 'Datos y privacidad', icon: Database },
+    ],
+  },
+  { group: null, items: [{ key: 'configuracion', label: 'Configuración', icon: Settings }] },
 ];
 
 /**
@@ -73,7 +77,8 @@ export const UserCenter: React.FC<{
 }> = ({ user, initial, settings, pages = [], onClose, onProfileSaved }) => {
   const [section, setSection] = useState<UserSection>(initial);
   useEffect(() => setSection(initial), [initial]);
-  const nav = [...NAV, ...pages];
+  // Lo propio de cada app va en su grupo, antes de Configuración.
+  const nav = pages.length ? [...NAV.slice(0, -1), { group: 'Esta app', items: pages as NavItem[] }, NAV[NAV.length - 1]] : NAV;
   const Page = pages.find((p) => p.key === section)?.View;
 
   useEffect(() => {
@@ -106,26 +111,25 @@ export const UserCenter: React.FC<{
         <div className="flex min-h-0 flex-1 flex-col md:flex-row">
           <EdgeDrawer className="flex shrink-0 flex-col gap-1 border-b border-zinc-800 bg-[#0c0c0f] p-3 md:w-72 md:border-b-0 md:border-r">
             <nav className="flex gap-1 overflow-x-auto md:flex-col">
-              {nav.map(({ key, label, icon: Icon }) => (
-                <button
-                  key={key}
-                  onClick={() => setSection(key)}
-                  className={`flex shrink-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-sm ${
-                    section === key ? 'border-sky-500/30 bg-sky-600/15 text-sky-300' : 'border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
-                  }`}
-                >
-                  <Icon className="h-4 w-4" /> {label}
-                </button>
-              ))}
-            </nav>
-            <div className="mt-4 hidden space-y-1 md:block">
-              <p className="px-3 text-[11px] font-medium text-zinc-600">Próximamente</p>
-              {SOON.map(({ label, icon: Icon }) => (
-                <div key={label} className="flex items-center gap-3 px-3 py-2 text-sm text-zinc-600">
-                  <Icon className="h-4 w-4" /> {label}
+              {nav.map((g, i) => (
+                <div key={g.group ?? i} className="flex shrink-0 gap-1 md:flex-col">
+                  {g.group && <p className="hidden px-3 pb-1 pt-4 text-xs font-medium text-zinc-500 md:block">{g.group}</p>}
+                  {!g.group && i > 0 && <span className="hidden h-3 md:block" />}
+                  {g.items.map(({ key, label, icon: Icon }) => (
+                    <button
+                      key={key}
+                      onClick={() => setSection(key)}
+                      aria-current={section === key ? 'page' : undefined}
+                      className={`flex shrink-0 items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm ${
+                        section === key ? 'border-sky-500/30 bg-sky-600/15 text-sky-300' : 'border-transparent text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" /> {label}
+                    </button>
+                  ))}
                 </div>
               ))}
-            </div>
+            </nav>
           </EdgeDrawer>
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-8">
             <div className={`mx-auto space-y-6 ${section === 'plan' ? 'max-w-6xl' : 'max-w-2xl'}`}>
@@ -136,6 +140,8 @@ export const UserCenter: React.FC<{
                 </>
               )}
               {section === 'info' && <Informacion email={user.email} providers={user.providers} onGoProfile={() => setSection('perfil')} />}
+              {section === 'vinculaciones' && <Vinculaciones providers={user.providers} />}
+              {section === 'facturacion' && <Facturacion onGoPlan={() => setSection('plan')} />}
               {section === 'seguridad' && <Seguridad user={user} />}
               {section === 'almacenamiento' && <Almacenamiento userId={user.id} />}
               {section === 'datos' && <Datos />}
@@ -379,6 +385,15 @@ const Configuracion: React.FC<{ settings: SettingsApi; pages: SettingsPage[]; go
       <Switch on={s.ui.autoHideHeader} onChange={(v) => s.setUi({ ...s.ui, autoHideHeader: v })} label="Ocultar la barra superior al bajar" hint="Vuelve al llegar arriba o al dejar el mouse en el borde superior." />
       <Switch on={s.ui.edgeSidebar} onChange={(v) => s.setUi({ ...s.ui, edgeSidebar: v })} label="Abrir el menú con el mouse en el borde izquierdo" />
       <p className="pt-2 text-xs text-zinc-500">Buscador: ⌘K en Mac o Ctrl+K en Windows, desde cualquier parte.</p>
+    </Card>
+    <Card title="Tu cuenta">
+      <div className="-my-2 divide-y divide-white/5">
+        {[NAV[0].items[0], ...NAV[1].items].map(({ key, label, icon: Icon }) => (
+          <button key={key} type="button" onClick={() => go(key)} className="flex w-full items-center gap-3 py-3 text-left text-sm text-zinc-200 hover:text-white">
+            <Icon className="h-4 w-4 text-zinc-500" /> <span className="flex-1">{label}</span> <ChevronRight className="h-4 w-4 text-zinc-600" />
+          </button>
+        ))}
+      </div>
     </Card>
   </>
 );

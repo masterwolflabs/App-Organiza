@@ -68,6 +68,36 @@ export const Informacion: React.FC<{ email: string; providers: string[]; onGoPro
   );
 };
 
+const Soon = () => <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-zinc-400">Próximamente</span>;
+
+export const Vinculaciones: React.FC<{ providers: string[] }> = ({ providers }) => (
+  <>
+    <Title title="Cuentas y servicios vinculados" text="Con qué entras y qué está conectado a tu cuenta." />
+    <Card title="Conectadas">
+      <Line label="Google (inicio de sesión)" value={providers.includes('google') ? 'Conectado' : 'No conectado'} />
+      <Line label="Apps de Master Wolf" value="Con esta misma cuenta" />
+    </Card>
+    <Card title="Más adelante">
+      <Line label="Google Calendar" value={<Soon />} />
+      <Line label="Otros servicios" value={<Soon />} />
+    </Card>
+  </>
+);
+
+export const Facturacion: React.FC<{ onGoPlan: () => void }> = ({ onGoPlan }) => (
+  <>
+    <Title title="Facturación" text="Los cobros todavía no están activos: no se te está cobrando nada." />
+    <Card title="Tu plan">
+      <button type="button" onClick={onGoPlan} className="text-sm font-semibold text-sky-400 hover:text-sky-300">Ver mi plan</button>
+    </Card>
+    <Card title="Pagos">
+      <Line label="Historial de transacciones" value={<Soon />} />
+      <Line label="Datos para tus boletas" value={<Soon />} />
+      <Line label="Métodos de pago" value={<Soon />} />
+    </Card>
+  </>
+);
+
 export const EsteDispositivo: React.FC = () => {
   const dates = useAccountDates();
   const device = useMemo(() => {

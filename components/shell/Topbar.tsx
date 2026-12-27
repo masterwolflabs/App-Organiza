@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, Brain, Calculator, ChevronDown, Cloud, Compass, LogOut, Menu, Settings, UserRound } from 'lucide-react';
+import { Bell, Brain, Calculator, ChevronDown, CircleUserRound, Cloud, Compass, LogOut, Menu, Settings, UserRound } from 'lucide-react';
 import { APP } from '@/app.config';
 import { Brand } from '@/components/shell/Brand';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -14,7 +14,7 @@ interface TopbarProps {
   /** Buscador global (GlobalSearch). */
   search?: React.ReactNode;
   onOpenSidebar: () => void;
-  onOpenUserCenter: (section: 'perfil' | 'configuracion') => void;
+  onOpenUserCenter: (section: 'perfil' | 'info' | 'configuracion') => void;
   onOpenCloud: () => void;
   /** Solo si el usuario tiene rol en esta app. */
   onOpenMente?: () => void;
@@ -118,6 +118,9 @@ export const Topbar: React.FC<TopbarProps> = ({ displayName, avatarUrl, extra, s
               <div className="mb-1 border-t border-zinc-800" />
               <button onClick={act(() => onOpenUserCenter('perfil'))} className={item}>
                 <UserRound className="h-4 w-4 text-zinc-400" /> Perfil
+              </button>
+              <button onClick={act(() => onOpenUserCenter('info'))} className={item}>
+                <CircleUserRound className="h-4 w-4 text-zinc-400" /> Cuenta
               </button>
               <button onClick={act(() => onOpenUserCenter('configuracion'))} className={item}>
                 <Settings className="h-4 w-4 text-zinc-400" /> Configuración
