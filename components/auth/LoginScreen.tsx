@@ -8,6 +8,7 @@ import { Brand } from '@/components/shell/Brand';
 import { AmbientBackdrop } from '@/components/shell/AmbientBackdrop';
 import { McAvatar } from '@/components/calendar/McAvatar';
 import { INVITE_KEY } from '@/components/people/PersonInvites';
+import { loginError } from '@/utils/loginError';
 
 type InviteInfo = { kind: 'colaborador' | 'cliente'; person_name: string; owner_name: string; owner_avatar: string | null; app: string | null; status: string };
 
@@ -45,7 +46,7 @@ export const LoginScreen: React.FC = () => {
     setInfo('');
     if (mode === 'signin') {
       const { error: err } = await supabase.auth.signInWithPassword({ email, password });
-      if (err) setError('Correo o contraseña incorrectos. Si siempre entraste con Google, entra con Google y crea tu contraseña en tu Perfil.');
+      if (err) setError(loginError(err, 'Correo o contraseña incorrectos. Si siempre entraste con Google, entra con Google y crea tu contraseña en tu Perfil.'));
     } else {
       const { data, error: err } = await supabase.auth.signUp({ email, password, options: { data: { full_name: name.trim() } } });
       if (err) setError(err.message);
