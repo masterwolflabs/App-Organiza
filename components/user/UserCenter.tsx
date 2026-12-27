@@ -14,6 +14,7 @@ import { EdgeDrawer } from '@/components/ui/EdgeDrawer';
 import { PlanPage } from '@/components/plans/PlansView';
 import { Almacenamiento, Datos, EsteDispositivo, Facturacion, Informacion, Vinculaciones } from '@/components/user/AccountSections';
 import { SoundList } from '@/components/organiza/PanelControls';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 
 /** 'perfil' | 'seguridad' | 'configuracion', o la clave de una página propia de la app (SETTINGS_PAGES). */
 export type UserSection = string;
@@ -246,7 +247,7 @@ const Clave: React.FC<{ user: UserInfo }> = ({ user }) => {
   return (
     <Card title={user.providers.includes('email') ? 'Cambiar contraseña' : 'Crear contraseña'} description="Para entrar con tu correo, además de Google. Mínimo 6 caracteres.">
       <form onSubmit={changePw} className="flex flex-wrap gap-2">
-        <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} autoComplete="new-password" placeholder="Nueva contraseña" className={`${input} min-w-0 flex-1`} />
+        <PasswordInput value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} autoComplete="new-password" placeholder="Nueva contraseña" wrapClassName="min-w-0 flex-1" className={input} />
         <button disabled={busy || pw.length < 6} className={primary}>
           {busy && <Loader2 className="h-4 w-4 animate-spin" />} Guardar
         </button>
