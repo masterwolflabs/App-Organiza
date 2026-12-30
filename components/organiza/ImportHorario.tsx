@@ -73,9 +73,12 @@ export const ImportHorario: React.FC<{ onClose: () => void; onCreate: (name: str
   const create = async () => {
     if (!result) return;
     setBusy(true);
-    await onCreate(result.name.trim() || 'Horario importado', result.items);
+    setError('');
+    const made = await Promise.resolve(onCreate(result.name.trim() || 'Horario importado', result.items)).catch(() => null);
     setBusy(false);
-    onClose();
+    // Con un corte, lo que leyó la IA sigue aquí para intentarlo de nuevo.
+    if (made) onClose();
+    else setError('No se pudo guardar el horario. Revisa tu conexión y toca «Crear en vista previa» de nuevo: no se perdió nada.');
   };
 
   const pending = result?.questions ?? [];

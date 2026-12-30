@@ -22,22 +22,39 @@ const cellText = (raw: string) => {
   return `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 };
 
+/** «C5» → 2. Excel no guarda las celdas vacías: la columna solo se sabe por la referencia. */
+export const columnOf = (ref: string | null) => {
+  const letters = /^[A-Z]+/i.exec(ref ?? '')?.[0].toUpperCase();
+  return letters ? [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1 : -1;
+};
+/** Una fila con cada celda en su columna, dejando el espacio de las vacías. */
+export const rowText = (cells: { ref: string | null; text: string }[]) => {
+  const row: string[] = [];
+  for (const { ref, text } of cells) {
+    const col = columnOf(ref);
+    if (col < 0) row.push(text);
+    else if (text) row[col] = text;
+  }
+  return Array.from(row, (t) => t ?? '').join('\t');
+};
+const sheetNumber = (name: string) => Number(/(\d+)\.xml$/.exec(name)?.[1] ?? 0);
+/** Las hojas en orden: la 2 antes que la 10. */
+export const sheetNames = (files: string[]) => files.filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f)).sort((a, b) => sheetNumber(a) - sheetNumber(b));
+
 export function xlsxToText(data: Uint8Array) {
   const files = unzipSync(data);
   const xml = (name: string) => new DOMParser().parseFromString(strFromU8(files[name]), 'application/xml');
   const shared = files['xl/sharedStrings.xml'] ? Array.from(xml('xl/sharedStrings.xml').getElementsByTagName('si')).map((s) => s.textContent ?? '') : [];
-  return Object.keys(files)
-    .filter((f) => /^xl\/worksheets\/sheet\d+\.xml$/.test(f))
-    .sort()
+  return sheetNames(Object.keys(files))
     .map((f) =>
       Array.from(xml(f).getElementsByTagName('row'))
         .map((row) =>
-          Array.from(row.getElementsByTagName('c'))
-            .map((c) => {
+          rowText(
+            Array.from(row.getElementsByTagName('c')).map((c) => {
               const v = c.getElementsByTagName('v')[0]?.textContent ?? c.getElementsByTagName('t')[0]?.textContent ?? '';
-              return c.getAttribute('t') === 's' ? (shared[Number(v)] ?? '') : c.getAttribute('t') ? v : cellText(v);
+              return { ref: c.getAttribute('r'), text: c.getAttribute('t') === 's' ? (shared[Number(v)] ?? '') : c.getAttribute('t') ? v : cellText(v) };
             })
-            .join('\t')
+          )
         )
         .filter((l) => l.trim())
         .join('\n')

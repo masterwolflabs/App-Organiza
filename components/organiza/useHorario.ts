@@ -5,6 +5,7 @@ import { removeCheck, saveCheck } from '@/components/organiza/checkSave';
 import { useDb, type Db } from '@/components/organiza/db';
 import { createShared, type Shared } from '@/components/organiza/shared';
 import { isDrifted, syncHorario } from '@/components/organiza/horarioEventos';
+import { insertSchedule } from '@/components/organiza/nuevoHorario';
 import { useSpace } from '@/components/organiza/space';
 import { dayItems, scheduleFor, type DayPlan, freeTime } from '@/components/organiza/dayPlan';
 import { ALL_DAYS, daysOf, toMinutes, type Sleep, EMANUEL_LABELS, iso, modulesFor, refOf, TEMPLATES, weekdayOf, type Check, type DayClose, type Item, type Label, type Schedule } from '@/components/organiza/model';
@@ -247,16 +248,19 @@ export function useHorario() {
   /** Nace un horario desde una plantilla, siempre como vista previa. */
   const createFrom = useCallback(async (templateId: string, name?: string) => {
     const tpl = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[1];
-    const [sch] = await db.insert<Schedule>('organiza_schedules', { space, name: name || (tpl.id === 'blanco' ? 'Mi horario' : tpl.name), cover_url: tpl.cover, status: 'borrador', alarms: 'elegidas', updated_at: new Date().toISOString() });
-    if (!sch) return null;
-    const have = [...labels];
-    for (const l of tpl.labels as typeof EMANUEL_LABELS) {
-      if (have.some((x) => x.name === l.name)) continue;
-      const [made] = await db.insert<Label>('organiza_labels', { space, ...l });
-      if (made) have.push(made);
-    }
-    if (tpl.items.length) {
-      await db.insert('organiza_items', tpl.items.map(({ label, ...it }) => ({ ...it, schedule_id: sch.id, label_id: have.find((x) => x.name === label)?.id ?? null, cover_url: null, stage: 'sin_empezar', progress: 0, description: '', alarm: 'notificacion', alarm_before: 0, focus: false, modules: modulesFor(it.title) })));
+    const sch = await insertSchedule(db, { space, name: name || (tpl.id === 'blanco' ? 'Mi horario' : tpl.name), cover_url: tpl.cover, status: 'borrador', alarms: 'elegidas', updated_at: new Date().toISOString() }, async (id) => {
+      const have = [...labels];
+      for (const l of tpl.labels as typeof EMANUEL_LABELS) {
+        if (have.some((x) => x.name === l.name)) continue;
+        const [made] = await db.insert<Label>('organiza_labels', { space, ...l });
+        if (made) have.push(made);
+      }
+      return tpl.items.map(({ label, ...it }) => ({ ...it, schedule_id: id, label_id: have.find((x) => x.name === label)?.id ?? null, cover_url: null, stage: 'sin_empezar', progress: 0, description: '', alarm: 'notificacion', alarm_before: 0, focus: false, modules: modulesFor(it.title) }));
+    });
+    // Con un corte, releer espera a que vuelva internet: el aviso no puede esperar eso.
+    if (!sch) {
+      void load();
+      return null;
     }
     await load();
     choose(sch.id);
@@ -265,9 +269,11 @@ export function useHorario() {
 
   /** Un horario importado nace en borrador, como todos. */
   const createImported = useCallback(async (name: string, list: Pick<Item, 'weekday' | 'time' | 'minutes' | 'title' | 'icon' | 'description'>[]) => {
-    const [sch] = await db.insert<Schedule>('organiza_schedules', { space, name, cover_url: null, status: 'borrador', alarms: 'elegidas', updated_at: new Date().toISOString() });
-    if (!sch) return null;
-    if (list.length) await db.insert('organiza_items', list.map((it, sort) => ({ ...it, sort, schedule_id: sch.id, label_id: null, cover_url: null, stage: 'sin_empezar', progress: 0, alarm: 'notificacion', alarm_before: 0, focus: false, modules: modulesFor(it.title), flex: 'flexible', category: '', priority: 2, block: '' })));
+    const sch = await insertSchedule(db, { space, name, cover_url: null, status: 'borrador', alarms: 'elegidas', updated_at: new Date().toISOString() }, (id) => list.map((it, sort) => ({ ...it, sort, schedule_id: id, label_id: null, cover_url: null, stage: 'sin_empezar', progress: 0, alarm: 'notificacion', alarm_before: 0, focus: false, modules: modulesFor(it.title), flex: 'flexible', category: '', priority: 2, block: '' })));
+    if (!sch) {
+      void load();
+      return null;
+    }
     await load();
     choose(sch.id);
     return sch;
@@ -326,10 +332,11 @@ export function useHorario() {
   const duplicate = useCallback(async (id: string, p: Partial<Schedule> = {}) => {
     const from = schedules.find((s) => s.id === id);
     if (!from) return null;
-    const [sch] = await db.insert<Schedule>('organiza_schedules', { space, name: `${from.name} (copia)`, cover_url: from.cover_url, status: 'borrador', alarms: from.alarms, mode: from.mode, phase: from.phase, color: from.color, days: daysOf(from), updated_at: new Date().toISOString(), ...p });
-    if (!sch) return null;
-    const list = items.filter((i) => i.schedule_id === id);
-    if (list.length) await db.insert('organiza_items', list.map(({ id: _id, ...i }) => ({ ...i, schedule_id: sch.id })));
+    const sch = await insertSchedule(db, { space, name: `${from.name} (copia)`, cover_url: from.cover_url, status: 'borrador', alarms: from.alarms, mode: from.mode, phase: from.phase, color: from.color, days: daysOf(from), updated_at: new Date().toISOString(), ...p }, (copy) => items.filter((i) => i.schedule_id === id).map(({ id: _id, ...i }) => ({ ...i, schedule_id: copy })));
+    if (!sch) {
+      void load();
+      return null;
+    }
     await load();
     choose(sch.id);
     return sch;

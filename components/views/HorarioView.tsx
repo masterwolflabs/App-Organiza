@@ -448,7 +448,7 @@ export const HorarioView: React.FC = () => {
       {panel === 'nuevo' && (
         <Dialog title="Nuevo horario" onClose={() => setPanel(null)}>
           <div className="mb-4 grid gap-2 sm:grid-cols-2">
-            <button type="button" onClick={async () => { setPanel(null); await h.duplicate(s.id, { status: 'borrador' }); }} className="flex items-start gap-3 rounded-2xl bg-white/[0.04] p-4 text-left ring-1 ring-white/10 hover:bg-white/[0.08]">
+            <button type="button" onClick={async () => { if (await h.duplicate(s.id, { status: 'borrador' })) setPanel(null); }} className="flex items-start gap-3 rounded-2xl bg-white/[0.04] p-4 text-left ring-1 ring-white/10 hover:bg-white/[0.08]">
               <Copy className="mt-0.5 h-5 w-5 shrink-0 text-sky-300" />
               <span><b className="block font-semibold text-white">Copiar «{s.name}»</b><span className="text-sm text-zinc-400">Parte de este y cámbialo (ej: tu horario de viaje).</span></span>
             </button>
@@ -458,7 +458,7 @@ export const HorarioView: React.FC = () => {
             </button>
           </div>
           <p className="mb-2 text-xs font-semibold text-zinc-400">O parte de una plantilla</p>
-          <TemplateGrid onPick={async (id) => { await h.createFrom(id); setPanel(null); }} />
+          <TemplateGrid onPick={async (id) => { if (await h.createFrom(id)) setPanel(null); }} />
         </Dialog>
       )}
       {(panel === 'etiquetas' || panel === 'nueva-etiqueta') && <LabelsDialog h={h} adding={panel === 'nueva-etiqueta'} uses={labelUse} filter={filter} onFilter={(id) => { setFilter(id); setPanel(null); }} onClose={() => setPanel(null)} />}

@@ -90,9 +90,9 @@ export async function runAIActions(actions: unknown, ctx: { h: H; cal: Cal; conf
             lines.push(r ? `🧳 Armé «${r.name}»: rige ${days} ${days === 1 ? 'día' : 'días'} y después vuelve solo tu horario normal` : '⚠️ No encontré un horario para copiar.');
             continue;
           }
-          if (op === 'crear') { await h.createFrom('blanco', name); lines.push(`🆕 Creé el horario «${name ?? 'Mi horario'}» (en borrador)`); }
+          if (op === 'crear') lines.push((await h.createFrom('blanco', name)) ? `🆕 Creé el horario «${name ?? 'Mi horario'}» (en borrador)` : '⚠️ No se pudo guardar el horario nuevo. Revisa tu conexión.');
           else if (!sch) lines.push('⚠️ No encontré ese horario.');
-          else if (op === 'duplicar') { await h.duplicate(sch.id, name ? { name } : {}); lines.push(`📄 Dupliqué «${sch.name}»`); }
+          else if (op === 'duplicar') lines.push((await h.duplicate(sch.id, name ? { name } : {})) ? `📄 Dupliqué «${sch.name}»` : `⚠️ No se pudo copiar «${sch.name}». Revisa tu conexión.`);
           else if (op === 'renombrar' && name) { await h.patchSchedule(sch.id, { name }); lines.push(`✏️ «${sch.name}» ahora se llama «${name}»`); }
           else if (op === 'publicar') { await h.publish(sch.id, sch.alarms); lines.push(`🚀 Publiqué «${sch.name}»`); }
           else if (op === 'despublicar') { await h.unpublish(sch.id); lines.push(`📝 «${sch.name}» volvió a borrador`); }
