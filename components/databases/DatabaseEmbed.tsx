@@ -111,7 +111,7 @@ export const InsertDatabaseButton: React.FC<{ editor: Editor | null; className?:
                 const db = await createFromTemplate(store, t);
                 setBusy(false);
                 if (db) insert(db.id);
-                else setErr('No se pudo crear (¿falta la migración?).');
+                else setErr('No se pudo crear la base de datos. Revisa tu conexión e intenta de nuevo.');
               }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-zinc-200 hover:bg-white/[0.06] disabled:opacity-50"
             >

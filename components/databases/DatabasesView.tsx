@@ -59,7 +59,7 @@ export const DatabasesView: React.FC<{ openId: string | null; onOpenChange: (id:
     setError(null);
     const db = await createFromTemplate(store, t);
     setCreating(false);
-    if (!db) return setError('No se pudo crear la base de datos (¿falta aplicar la migración en Supabase?).');
+    if (!db) return setError('No se pudo crear la base de datos. Revisa tu conexión e intenta de nuevo.');
     onOpenChange(db.id);
   };
 

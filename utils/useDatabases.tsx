@@ -84,12 +84,16 @@ export function supabaseDatabaseStore(ownerScope: string): DatabaseStore {
     async create({ title, icon, properties, rows }) {
       const { data, error } = await supabase
         .from('app_databases')
-        .insert({ app: APP.slug, owner_scope: ownerScope, title, icon, properties })
+        .insert({ app: APP.slug, owner_scope: ownerScope, title, icon, properties, deleted_at: rows.length ? now() : null })
         .select('id, title, icon, properties, updated_at')
         .single();
       if (error || !data) return null;
       if (rows.length) {
-        await supabase.from('app_database_rows').insert(rows.map((values, i) => ({ database_id: data.id, app: APP.slug, owner_scope: ownerScope, values, position: i + 1 })));
+        // Hidden until its rows are in: a cut halfway leaves nothing half-made in the list.
+        const filled = await supabase.from('app_database_rows').insert(rows.map((values, i) => ({ database_id: data.id, app: APP.slug, owner_scope: ownerScope, values, position: i + 1 })));
+        if (filled.error) return null;
+        const shown = await supabase.from('app_databases').update({ deleted_at: null }).eq('id', data.id);
+        if (shown.error) return null;
       }
       return toDb(data as DbRecord);
     },
@@ -106,11 +110,12 @@ export function supabaseDatabaseStore(ownerScope: string): DatabaseStore {
       return !error;
     },
     async addRow(databaseId, values, position) {
-      // The row keeps the database's own scope (a shared note can embed someone else's).
-      const { data: db } = await supabase.from('app_databases').select('owner_scope').eq('id', databaseId).maybeSingle();
+      // The row keeps the database's own app and scope (a note can embed one made elsewhere). Without them, nothing is saved.
+      const { data: db } = await supabase.from('app_databases').select('app, owner_scope').eq('id', databaseId).maybeSingle();
+      if (!db) return null;
       const { data, error } = await supabase
         .from('app_database_rows')
-        .insert({ database_id: databaseId, app: APP.slug, owner_scope: (db as { owner_scope?: string } | null)?.owner_scope ?? ownerScope, values, position })
+        .insert({ database_id: databaseId, app: db.app, owner_scope: db.owner_scope, values, position })
         .select('id, values, position')
         .single();
       if (error || !data) return null;
