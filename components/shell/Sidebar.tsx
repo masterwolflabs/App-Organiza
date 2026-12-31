@@ -81,7 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ activeSection, onNavigate, isO
             <Cloud className="h-4.5 w-4.5" />
           </div>
           <div>
-            <div className="text-xs font-bold text-white">App Master Cloud</div>
+            <div className="text-xs font-bold text-zinc-100">App Master Cloud</div>
             <div className="text-[10px] text-zinc-400">Todas tus apps en un lugar</div>
           </div>
         </button>
