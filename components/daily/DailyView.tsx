@@ -519,7 +519,8 @@ const Board: React.FC<DailyMode> = ({ docKey: KEY, labs, compact }) => {
   // A real account by its exact email: if a person with that email or name exists, it gets the email; else a new person.
   const accounts: AccountSearch = {
     find: async (email) => {
-      const { data } = await supabase.rpc('find_account_by_email', { p_email: email });
+      const { data, error } = await supabase.rpc('find_account_by_email', { p_email: email });
+      if (error) throw new Error(error.message); // un corte no es «nadie tiene cuenta»
       const r = ((data ?? []) as { id: string; display_name: string; avatar_url: string | null }[])[0];
       return r ? { ...r, email } : null;
     },

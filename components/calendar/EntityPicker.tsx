@@ -135,14 +135,14 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
   const [active, setActive] = useState(0);
   const box = useRef<HTMLDivElement>(null);
   // A full email in the search → look for that real account (exact match only).
-  const [found, setFound] = useState<FoundAccount | null | 'buscando'>(null);
+  const [found, setFound] = useState<FoundAccount | null | 'buscando' | 'corte'>(null);
   useEffect(() => {
     const email = q.trim().toLowerCase();
     if (!onFindAccount || !EMAIL_RE.test(email)) return setFound(null);
     setFound('buscando');
     let live = true;
     const t = setTimeout(async () => {
-      const acc = await onFindAccount(email).catch(() => null);
+      const acc = await onFindAccount(email).catch(() => 'corte' as const);
       if (live) setFound(acc);
     }, 350);
     return () => {
@@ -248,7 +248,7 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
               } else if (e.key === 'Enter') {
                 e.preventDefault();
                 if (rows.length) onPick(rows[active] ?? null);
-                else if (isEmail && found && found !== 'buscando') addAccount(found);
+                else if (isEmail && found && typeof found === 'object') addAccount(found);
                 else if (onCreate && q.trim() && !isEmail) create(q);
               }
             }}
@@ -289,6 +289,8 @@ export const EntityMenu: React.FC<MenuProps> = ({ anchor, items, value, values, 
           {onFindAccount && isEmail && (
             found === 'buscando' ? (
               <p className="flex items-center gap-2 px-2 py-1.5 text-xs text-zinc-500"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Buscando cuenta…</p>
+            ) : found === 'corte' ? (
+              <p className="px-2 py-1.5 text-xs text-amber-300">No se pudo buscar. Revisa tu conexión y vuelve a escribir el correo.</p>
             ) : found ? (
               <button type="button" onClick={() => addAccount(found)} className={`${row} mb-1 hover:bg-white/[0.06]`}>
                 <McAvatar name={found.display_name} url={found.avatar_url} size={26} />
