@@ -82,7 +82,7 @@ export const BottomDock: React.FC<BottomDockProps> = ({ activeSection, onNavigat
               <button
                 key={item.key}
                 onClick={() => handleClick(item)}
-                className={`flex ${tight ? 'min-w-6' : 'min-w-8'} flex-auto flex-col items-center gap-1 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
+                className={`-my-3 flex ${tight ? 'min-w-6' : 'min-w-8'} flex-auto flex-col items-center gap-1 py-3 ${item.key === activeSection ? 'text-sky-400' : 'text-zinc-400'}`}
               >
                 <Icon className="h-5 w-5" strokeWidth={1.75} />
                 <span className={`font-medium ${tight ? 'text-[9px] tracking-tighter' : 'text-[10px]'}`}>{item.label}</span>
