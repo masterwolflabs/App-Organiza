@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
+import { readAll } from '@/utils/readAll';
 import { addDays, AREA_INFO, minutesOf, MONTHS, sameDay, startOfDay, startOfWeek, type Occurrence } from './model';
 
 /**
@@ -47,7 +48,7 @@ const publishAreas = (areas: Area[]) => {
   for (const a of areas) AREA_INFO.set(a.id, { color: a.color, label: `${a.emoji} ${a.name}`.trim() });
 };
 
-/** Áreas y metas de la persona. `missing` = aún no se corre el SQL 24 en Supabase. */
+/** Áreas y metas de la persona. Un corte se espera (no es «no tienes»). `missing` = aún no se corre el SQL 24 en Supabase. */
 export function useOrganiza() {
   const { space } = useSpace();
   const [areas, setAreas] = useState<Area[]>([]);
@@ -57,21 +58,23 @@ export function useOrganiza() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const { data: auth } = await supabase.auth.getUser();
-      if (!auth.user) return;
-      let a = await supabase.from('organiza_areas').select('*').eq('space', space).order('sort_order');
-      if (a.error) { if (alive) setStatus('missing'); return; }
-      if (!a.data?.length) {
-        const rows = (space === 'empresa' ? EMPRESA_AREAS : DEFAULT_AREAS).map((x, i) => ({ ...x, sort_order: i, owner_id: auth.user.id, space }));
+      const on = () => alive;
+      const readAreas = () => readAll<Area>((x, y) => supabase.from('organiza_areas').select('*').eq('space', space).order('sort_order').order('id').range(x, y), on);
+      const { data: session } = await supabase.auth.getSession();
+      const user = session.session?.user;
+      if (!user) return;
+      let list = await readAreas();
+      if (list && !list.length) {
+        const rows = (space === 'empresa' ? EMPRESA_AREAS : DEFAULT_AREAS).map((x, i) => ({ ...x, sort_order: i, owner_id: user.id, space }));
         await supabase.from('organiza_areas').upsert(rows, { onConflict: 'owner_id,space,name', ignoreDuplicates: true });
-        a = await supabase.from('organiza_areas').select('*').eq('space', space).order('sort_order');
+        list = await readAreas();
       }
-      const g = await supabase.from('organiza_goals').select('*').eq('space', space).is('archived_at', null).order('created_at');
+      const g = list && (await readAll<Goal>((x, y) => supabase.from('organiza_goals').select('*').eq('space', space).is('archived_at', null).order('created_at').order('id').range(x, y), on));
       if (!alive) return;
-      const list = (a.data ?? []) as Area[];
+      if (!list || !g) return setStatus('missing');
       publishAreas(list);
       setAreas(list);
-      setGoals((g.data ?? []) as Goal[]);
+      setGoals(g);
       setStatus('ready');
     })();
     return () => { alive = false; };

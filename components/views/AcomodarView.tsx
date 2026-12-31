@@ -8,6 +8,8 @@ import { EventEditor, type Draft } from '@/components/calendar/EventEditor';
 import { addDays, addMonths, colorOf, expand, MONTHS, sameDay, startOfDay, startOfWeek, WEEKDAYS, type Occurrence } from '@/components/calendar/model';
 import { freeSlot, goalDone, goalFrequency, periodName, periodRange, suggestDay, useOrganiza, type Area, type Goal, type GoalPeriod } from '@/components/calendar/organiza';
 import { useCalendar } from '@/components/calendar/useCalendar';
+import { useWaitingConnection } from '@/utils/readAll';
+import { LINK_CUT } from '@/utils/readLink';
 
 const EXAMPLES: Partial<Goal>[] = [
   { title: 'Un día entero con mi novia', times: 1, period: 'mes', all_day: true },
@@ -18,6 +20,7 @@ const EXAMPLES: Partial<Goal>[] = [
 /** Lo variable: metas sin fecha, su avance y el mes para acomodarlas. */
 export const AcomodarView: React.FC = () => {
   const { areas, goals, status, saveGoal, removeGoal } = useOrganiza();
+  const waiting = useWaitingConnection();
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selected, setSelected] = useState<string | null>(null);
   const [suggested, setSuggested] = useState<Date | null>(null);
@@ -76,7 +79,9 @@ export const AcomodarView: React.FC = () => {
           )}
         </div>
 
-        {status === 'ready' && goals.length === 0 ? (
+        {status === 'loading' && waiting ? (
+          <p role="status" className="mt-6 text-sm text-amber-200">{LINK_CUT}</p>
+        ) : status === 'ready' && goals.length === 0 ? (
           <div className="mt-6">
             <p className="text-base leading-relaxed text-zinc-400">Lo que quieres hacer con cierta frecuencia, aunque todavía no tenga fecha. Parte con una de estas o escribe la tuya.</p>
             <div className="mt-4 flex flex-col gap-2">

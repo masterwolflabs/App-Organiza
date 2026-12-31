@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabaseClient';
+import { readLink } from '@/utils/readLink';
 import { saved } from '@/components/organiza/db';
 import { useSpace } from '@/components/organiza/space';
 import { toDateInput, type CalEvent, type Occurrence } from './model';
@@ -55,22 +56,25 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
         if (!alive) return;
       }
       setUserId(user.id);
+      // Un corte no es «no hay personas»: se insiste hasta que responda.
+      const on = () => alive;
       const [mw, users, people, clients, apps] = await Promise.all([
-        supabase.rpc('is_mw_member'),
-        supabase.from('profiles').select('id, "displayName", "avatarUrl"'),
-        supabase.from('mc_people').select('id, name, avatar_url, archived_at').order('name'),
-        supabase.from('mc_clients').select('id, name, avatar_url, archived_at').order('name'),
-        supabase.from('hub_apps').select('slug, name, icon').eq('is_active', true).order('sort_order'),
+        readLink<boolean>(() => supabase.rpc('is_mw_member'), on),
+        readLink<{ id: string; displayName: string | null; avatarUrl: string | null }[]>(() => supabase.from('profiles').select('id, "displayName", "avatarUrl"'), on),
+        readLink<(Who & { archived_at: string | null })[]>(() => supabase.from('mc_people').select('id, name, avatar_url, archived_at').order('name'), on),
+        readLink<(Who & { archived_at: string | null })[]>(() => supabase.from('mc_clients').select('id, name, avatar_url, archived_at').order('name'), on),
+        readLink<CalApp[]>(() => supabase.from('hub_apps').select('slug, name, icon').eq('is_active', true).order('sort_order'), on),
       ]);
-      setIsMw(mw.data === true);
+      if (!alive) return;
+      setIsMw(mw === true);
       const live = (r: { archived_at?: string | null }) => !r.archived_at;
       setDir({
-        users: ((users.data ?? []) as { id: string; displayName: string | null; avatarUrl: string | null }[])
+        users: (users ?? [])
           .map((u) => ({ id: u.id, name: u.displayName || 'Sin nombre', avatar_url: u.avatarUrl }))
           .sort((a, b) => a.name.localeCompare(b.name)),
-        people: ((people.data ?? []) as (Who & { archived_at: string | null })[]).filter(live),
-        clients: ((clients.data ?? []) as (Who & { archived_at: string | null })[]).filter(live),
-        apps: [NUBE, ...((apps.data ?? []) as CalApp[]).filter((a) => a.slug !== 'mi-app')],
+        people: (people ?? []).filter(live),
+        clients: (clients ?? []).filter(live),
+        apps: [NUBE, ...(apps ?? []).filter((a) => a.slug !== 'mi-app')],
       });
     })();
     return () => { alive = false; };
@@ -88,7 +92,8 @@ export function useCalendar(from: Date, to: Date, enabled = true) {
     const key = `${space}-${f.getTime()}-${t.getTime()}`;
     if (error) return setStatus(shown.current === key ? 'ready' : 'error');
     // Lo rechazado desaparece; lo que aún no responde se ve como tentativo.
-    const { data: mine } = await supabase.from('organiza_invites').select('event_id, status').neq('status', 'aceptada');
+    const { data: mine, error: unread } = await supabase.from('organiza_invites').select('event_id, status').neq('status', 'aceptada');
+    if (unread) return setStatus(shown.current === key ? 'ready' : 'error'); // sin saberlo, volvería a verse lo rechazado
     const answers = new Map(((mine ?? []) as { event_id: string; status: string }[]).filter((x) => (data ?? []).some((e) => e.id === x.event_id && e.owner_id !== userIdRef.current)).map((x) => [x.event_id, x.status]));
     const next = ((data ?? []) as CalEvent[]).filter((e) => answers.get(e.id) !== 'rechazada').map((e) => (answers.get(e.id) === 'pendiente' ? { ...e, status: 'tentativo' as const } : e));
     shown.current = key;
