@@ -9,3 +9,15 @@ export function loginError(err: { status?: number; code?: string; name?: string 
   if (err.status >= 500) return 'El servicio no responde. Intenta de nuevo en un momento.';
   return err.status === 400 && !err.code ? wrong : 'No se pudo entrar. Intenta de nuevo.';
 }
+
+/** Por qué no se pudo crear la cuenta, en simple. */
+export function signupError(err: { status?: number; code?: string; message?: string }): string {
+  if (err.code === 'user_already_exists' || err.code === 'email_exists' || /already (been )?registered/i.test(err.message ?? '')) return 'Ya existe una cuenta con ese correo. Inicia sesión.';
+  if (err.code === 'weak_password') return 'Esa contraseña es muy fácil de adivinar. Usa una más larga, con letras y números.';
+  if (err.code === 'email_address_invalid' || err.code === 'validation_failed') return 'Revisa el correo: parece mal escrito.';
+  if (err.code === 'signup_disabled' || err.code === 'email_provider_disabled') return 'Por ahora no se pueden crear cuentas nuevas.';
+  if (err.status === 429) return 'Demasiados intentos seguidos. Espera unos minutos y vuelve a intentarlo.';
+  if (!err.status) return 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+  if (err.status >= 500) return 'El servicio no responde. Intenta de nuevo en un momento.';
+  return 'No se pudo crear la cuenta. Intenta de nuevo.';
+}
