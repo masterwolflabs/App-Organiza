@@ -32,7 +32,8 @@ interface HistoryEntry {
 }
 
 const DEFAULT_WIDTH = 300;
-const DEFAULT_HEIGHT = 460;
+// Tall enough for the five rows of keys; on short screens it shrinks and the keys flatten.
+const DEFAULT_HEIGHT = 570;
 const MIN_WIDTH = 260;
 const MIN_HEIGHT = 380;
 const EDGE_MARGIN = 8;
@@ -339,7 +340,7 @@ export const CalculatorWidget = forwardRef<CalculatorWidgetHandle>((_props, ref)
       setSize((sz) => {
         const newSize = {
           width: clamp(sz.width, MIN_WIDTH, window.innerWidth - EDGE_MARGIN * 2),
-          height: clamp(sz.height, MIN_HEIGHT, window.innerHeight - EDGE_MARGIN * 2),
+          height: clamp(sz.height, Math.min(MIN_HEIGHT, window.innerHeight - EDGE_MARGIN * 2), window.innerHeight - EDGE_MARGIN * 2),
         };
         setPosition((pos) => ({
           x: clamp(pos.x, EDGE_MARGIN, Math.max(EDGE_MARGIN, window.innerWidth - newSize.width - EDGE_MARGIN)),
@@ -355,7 +356,7 @@ export const CalculatorWidget = forwardRef<CalculatorWidgetHandle>((_props, ref)
   const openCalculator = () => {
     if (!hasPositioned) {
       const width = DEFAULT_WIDTH;
-      const height = DEFAULT_HEIGHT;
+      const height = Math.min(DEFAULT_HEIGHT, window.innerHeight - EDGE_MARGIN * 2);
       setSize({ width, height });
       setPosition({
         x: clamp(window.innerWidth - width - 24, EDGE_MARGIN, window.innerWidth - width - EDGE_MARGIN),
@@ -646,7 +647,7 @@ export const CalculatorWidget = forwardRef<CalculatorWidgetHandle>((_props, ref)
   const digitBtn = 'bg-zinc-800 hover:bg-zinc-700 text-white';
   const sciBtn = 'bg-zinc-800/70 hover:bg-zinc-700 text-zinc-100 text-[13px]';
   const btnBase =
-    'aspect-square w-full rounded-full text-base font-medium transition-colors active:scale-95 flex items-center justify-center';
+    'aspect-square max-h-full min-h-0 w-full rounded-full text-base font-medium transition-colors active:scale-95 flex items-center justify-center';
 
   // No own floating trigger — opened via QuickActionsDial instead.
   if (!isOpen) {
@@ -815,7 +816,7 @@ export const CalculatorWidget = forwardRef<CalculatorWidgetHandle>((_props, ref)
               {/* Keypad(s) */}
               <div className="flex min-h-0 flex-1 gap-2">
                 {mode === 'scientific' && (
-                  <div className="grid flex-1 grid-cols-4 gap-2">
+                  <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-[repeat(5,minmax(0,auto))] content-start gap-2">
                     <button onClick={() => applyUnary((v) => `(${v})²`, (n) => n * n)} className={`${btnBase} ${sciBtn}`}>x²</button>
                     <button onClick={() => applyUnary((v) => `(${v})³`, (n) => Math.pow(n, 3))} className={`${btnBase} ${sciBtn}`}>x³</button>
                     <button onClick={() => performOperation('^')} className={`${btnBase} ${opBtn(operator === '^')}`}>xʸ</button>
@@ -848,7 +849,7 @@ export const CalculatorWidget = forwardRef<CalculatorWidgetHandle>((_props, ref)
                   </div>
                 )}
 
-                <div className="grid flex-1 grid-cols-4 gap-2">
+                <div className="grid min-h-0 flex-1 grid-cols-4 grid-rows-[repeat(5,minmax(0,auto))] content-start gap-2">
                   <button onClick={clearAll} className={`${btnBase} ${funcBtn}`}>AC</button>
                   <button onClick={toggleSign} className={`${btnBase} ${funcBtn}`}>+/-</button>
                   <button onClick={inputPercent} className={`${btnBase} ${funcBtn}`}>%</button>
