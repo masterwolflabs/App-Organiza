@@ -72,6 +72,14 @@ export async function loadPrep(db: Db, space: string, ref: string, days: string[
   return null;
 }
 
+/** El evento se arrastró (`to`) o se borró (`to` null): sus bloques se van con él. Sin bloques no hace nada. */
+export async function followEvent(db: Db, space: string, ev: { id: string; title: string; starts_at: string; ends_at: string }, to: { start: Date; end: Date } | null): Promise<void> {
+  const start = new Date(ev.starts_at);
+  const old = [dayKey(minus(start, 1440)), dayKey(start), dayKey(new Date(ev.ends_at))];
+  const prep = await loadPrep(db, space, ev.id, old);
+  if (prep) await savePrep(db, space, ev.id, to ? prepBlocks(ev.id, ev.title, to.start, to.end, prep) : [], old);
+}
+
 /** Replaces this event's blocks on every day involved (old and new dates). `prep` null = remove them. */
 export async function savePrep(db: Db, space: string, ref: string, blocks: { day: string; extra: PrepExtra }[], cleanDays: string[]): Promise<void> {
   const days = Array.from(new Set([...cleanDays, ...blocks.map((b) => b.day)]));

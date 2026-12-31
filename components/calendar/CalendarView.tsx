@@ -14,6 +14,9 @@ import {
 } from './model';
 import { clashes, freeHours, useOrganiza } from './organiza';
 import { useCalendar, type CalendarSource } from './useCalendar';
+import { followEvent } from './eventPrep';
+import { useDb } from '@/components/organiza/db';
+import { useSpace } from '@/components/organiza/space';
 
 type View = 'day' | 'week' | 'month' | 'agenda';
 const VIEWS: { id: View; label: string; key: string }[] = [
@@ -73,6 +76,8 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
   const [askError, setAskError] = useState(false);
   const [detaching, setDetaching] = useState<Occurrence | null>(null);
   const { areas, saveArea, removeArea } = useOrganiza();
+  const db = useDb();
+  const { space } = useSpace();
 
   useEffect(() => {
     const p = read<{ view?: View; rail?: boolean; filters?: Filters }>(prefKey, {});
@@ -183,17 +188,19 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
     if (o.ev.rrule && !horario) return setAsk({ o, move: { start, end } });
     moveSeries(o, start, end);
   };
-  const moveSeries = (o: Occurrence, start: Date, end: Date) => {
+  const moveSeries = async (o: Occurrence, start: Date, end: Date) => {
     // A recurring occurrence drags its whole series by the same amount.
     const ds = start.getTime() - o.start.getTime();
     const de = end.getTime() - o.end.getTime();
     const days = daysBetween(o.start, start);
-    cal.save({
+    const to = { start: new Date(new Date(o.ev.starts_at).getTime() + ds), end: new Date(new Date(o.ev.ends_at).getTime() + de) };
+    const ok = await cal.save({
       id: o.ev.id,
       ...(o.ev.rrule && days ? { rrule: shiftRrule(o.ev.rrule, days), exdates: shiftDays(o.ev.exdates ?? [], days) } : {}),
-      starts_at: new Date(new Date(o.ev.starts_at).getTime() + ds).toISOString(),
-      ends_at: new Date(new Date(o.ev.ends_at).getTime() + de).toISOString(),
+      starts_at: to.start.toISOString(),
+      ends_at: to.end.toISOString(),
     });
+    if (ok) await followEvent(db, space, o.ev, to);
   };
 
   const step = (dir: 1 | -1) =>
@@ -447,8 +454,9 @@ export function CalendarView({ lockApp, source, horario }: { lockApp?: string; /
           }}
           onDelete={async (id) => {
             if (!window.confirm('¿Eliminar este evento? Si se repite, se borra toda la serie.')) return;
-            await cal.remove(id);
+            const ev = cal.events.find((e) => e.id === id);
             setDraft(null);
+            if ((await cal.remove(id)) && ev) await followEvent(db, space, ev, null);
           }}
           onClose={() => setDraft(null)}
         />
